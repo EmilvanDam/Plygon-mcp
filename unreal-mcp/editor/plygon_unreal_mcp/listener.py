@@ -31,7 +31,7 @@ except ImportError:
         "plygon_unreal_mcp.listener must run inside the Unreal Editor (unreal module required)."
     )
 
-__version__ = "0.2.2"
+__version__ = "0.2.3"
 ADDON_PROTOCOL_VERSION = 1
 DEFAULT_HOST = "127.0.0.1"
 DEFAULT_PORT = 9879

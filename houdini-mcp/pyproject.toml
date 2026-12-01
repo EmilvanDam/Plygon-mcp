@@ -1,6 +1,6 @@
 [project]
 name = "plygon-houdini-mcp"
-version = "0.2.2"
+version = "0.2.3"
 description = "Talk to Houdini from Cursor. Local MCP, no telemetry, fork-friendly."
 readme = "README.md"
 requires-python = ">=3.10"

@@ -51,6 +51,19 @@
         "UNREAL_HOST": "127.0.0.1",
         "UNREAL_PORT": "9879"
       }
+    },
+    "plygon-zbrush": {
+      "command": "uv",
+      "args": [
+        "run",
+        "--directory",
+        "${workspaceFolder}/zbrush-mcp",
+        "plygon-zbrush-mcp"
+      ],
+      "env": {
+        "ZBRUSH_HOST": "127.0.0.1",
+        "ZBRUSH_PORT": "9880"
+      }
     }
   }
 }

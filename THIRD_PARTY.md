@@ -16,4 +16,11 @@ Unreal MCP is Plygon work on that same shape. The listener calls Epic's
 `unreal` Python module inside the editor. Epic's Unreal MCP plugin is a
 separate HTTP server and is not this package.
 
+ZBrush MCP is Plygon work on that same shape. The listener calls Maxon's
+`zbrush.commands` inside ZBrush 2026. The Windows UI-thread timer is an
+experimental use of `SetTimer`. Draining a queue from that timer is also
+used by the MIT project [dcc-mcp/dcc-mcp-zbrush](https://github.com/dcc-mcp/dcc-mcp-zbrush).
+This repository does not copy that project's bridge and does not depend on
+`dcc-mcp-core`. Maxon does not document `SetTimer`.
+
 Upstream license: MIT. Copyright (c) 2025 Siddharth Ahuja — reproduced in `LICENSE`.
