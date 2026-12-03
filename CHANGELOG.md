@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+## 0.2.3 - 2026-12-01
+
+### Added
+
+- ZBrush is a fifth local bridge, `zbrush-mcp/`, on `127.0.0.1:9880`. It is experimental. One Python file runs inside full ZBrush 2026.0 or newer, started from `ZBRUSH_PLUGIN_PATH`, and speaks the same newline JSON protocol. On Windows it drains requests with an undocumented `SetTimer` callback on the UI thread. If that timer cannot be installed, **ZScript > Plygon MCP > Serve** runs a loop that calls `zbrush.commands.update()`. ZBrushCore, ZBrush 2025 and older, and demo sessions are unsupported. v0.2.2 and earlier have no ZBrush support.
+- Package versions for Blender, Houdini, SOLIDWORKS, Unreal, and ZBrush are 0.2.3. The Blender add-on `bl_info` version stays `(1, 1, 0)`.
+
 ## 0.2.2 - 2026-11-10
 
 ### Added

@@ -47,6 +47,18 @@
         "UNREAL_HOST": "127.0.0.1",
         "UNREAL_PORT": "9879"
       }
+    },
+    "plygon-zbrush": {
+      "command": "${userHome}/.local/bin/uvx",
+      "args": [
+        "--from",
+        "git+https://github.com/Plygonality/Plygon-mcp.git#subdirectory=zbrush-mcp",
+        "plygon-zbrush-mcp"
+      ],
+      "env": {
+        "ZBRUSH_HOST": "127.0.0.1",
+        "ZBRUSH_PORT": "9880"
+      }
     }
   }
 }

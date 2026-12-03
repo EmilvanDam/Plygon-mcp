@@ -7,6 +7,7 @@ Plygon is a public MIT workshop. Forks are expected.
 - Houdini MCP lives in `houdini-mcp/`
 - SOLIDWORKS MCP lives in `solidworks-mcp/` (Windows listener; the package still tests without a seat)
 - Unreal MCP lives in `unreal-mcp/` (editor listener under `editor/`; the package tests without Unreal)
+- ZBrush MCP lives in `zbrush-mcp/` (one listener script under `listener/`; the package tests without ZBrush). It is experimental and targets full ZBrush 2026.0 or newer on Windows.
 - Keep the TCP protocol small; add tools when a real shot needs them
 - No bridge telemetry. Don't add any. Do not claim Cursor/model traffic stays local: tool results may be sent to the user's configured model provider.
 
@@ -26,11 +27,15 @@ Process bounded work per DCC UI tick. Keep receive buffers and pending-command q
 
 ## Cursor vs DCC
 
-Green MCP + tools listed only means stdio/`uvx` spawned. The DCC still has to listen on 9876/9877/9878/9879. Document Cloud Agents as unable to reach a local DCC.
+Green MCP + tools listed only means stdio/`uvx` spawned. The DCC still has to listen on 9876/9877/9878/9879/9880. Document Cloud Agents as unable to reach a local DCC.
 
 ## Unreal
 
 The listener runs inside the Unreal Editor. Accept may use a background thread. Command handlers run only from the Slate post-tick callback, on the game thread. Do not call the `unreal` module from the accept thread. Wrap editor mutations in `ScopedEditorTransaction`. Target UE 5.4 or newer and guard newer calls with `hasattr` or a version check. Unreal Editor is not in CI: mock `unreal` and the socket. The listener binds `127.0.0.1` only.
+
+## ZBrush
+
+The listener is one script ZBrush runs from `ZBRUSH_PLUGIN_PATH`. Accept may use a background thread. `zbrush.commands` runs only on the UI thread. ZBrush has no per-tick callback. The Windows `SetTimer` drain is undocumented by Maxon and must stay described that way. If the timer cannot be installed, the Serve button loops on `zbrush.commands.update()`. Do not bind port 9876. The listener binds `127.0.0.1:9880`. ZBrush is not in CI: mock `zbrush.commands` and the socket. Do not depend on `dcc-mcp-core`.
 
 ## SOLIDWORKS
 
@@ -43,9 +48,10 @@ cd blender-mcp && uv sync --extra dev --locked && uv run pytest -q
 cd ../houdini-mcp && uv sync --extra dev --locked && uv run pytest -q
 cd ../solidworks-mcp && uv sync --extra dev --locked && uv run pytest -q
 cd ../unreal-mcp && uv sync --extra dev --locked && uv run pytest -q
+cd ../zbrush-mcp && uv sync --extra dev --locked && uv run pytest -q
 ```
 
-Mocked tests must cover DCC-side framing and handlers that can run without Blender, Houdini, SOLIDWORKS, or Unreal Editor. Use each `scripts/smoke_test.py --live` before release when the GUI applications are available. Keep each lockfile current with its `pyproject.toml`.
+Mocked tests must cover DCC-side framing and handlers that can run without Blender, Houdini, SOLIDWORKS, Unreal Editor, or ZBrush. Use each `scripts/smoke_test.py --live` before release when the GUI applications are available. Keep each lockfile current with its `pyproject.toml`.
 
 Installer tests must include fresh Blender profiles, Windows Houdini preference paths, macOS `~/Library/Preferences/houdini/<version>`, and Linux `~/houdini<version>`. Cover OneDrive `rmtree` denial (overlay copy) and a dual prefs install where one folder is locked. User-facing Windows install commands should be `.cmd` wrappers plus uv's managed Python rather than assuming `python` is globally installed or that `.ps1` files can run.
 

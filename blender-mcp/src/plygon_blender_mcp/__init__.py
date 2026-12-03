@@ -1,3 +1,3 @@
 """Plygon Blender MCP — local Model Context Protocol server for Cursor."""
 
-__version__ = "0.2.2"
+__version__ = "0.2.3"

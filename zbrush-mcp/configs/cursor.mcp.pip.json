@@ -1,0 +1,15 @@
+{
+  "mcpServers": {
+    "plygon-zbrush": {
+      "command": "REPLACE_WITH_ABSOLUTE_PATH_TO_EDITABLE_VENV_PYTHON",
+      "args": [
+        "-m",
+        "plygon_zbrush_mcp.server"
+      ],
+      "env": {
+        "ZBRUSH_HOST": "127.0.0.1",
+        "ZBRUSH_PORT": "9880"
+      }
+    }
+  }
+}

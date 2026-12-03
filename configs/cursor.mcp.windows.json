@@ -59,6 +59,21 @@
         "UNREAL_PORT": "9879",
         "PYTHONUTF8": "1"
       }
+    },
+    "plygon-zbrush": {
+      "command": "cmd",
+      "args": [
+        "/c",
+        "%USERPROFILE%\\.local\\bin\\uvx.exe",
+        "--from",
+        "git+https://github.com/Plygonality/Plygon-mcp.git#subdirectory=zbrush-mcp",
+        "plygon-zbrush-mcp"
+      ],
+      "env": {
+        "ZBRUSH_HOST": "127.0.0.1",
+        "ZBRUSH_PORT": "9880",
+        "PYTHONUTF8": "1"
+      }
     }
   }
 }
