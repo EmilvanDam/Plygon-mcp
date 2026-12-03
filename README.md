@@ -3,7 +3,7 @@
 </p>
 
 <p align="center">
-  <strong>Local MCP bridges for Blender, Houdini, SOLIDWORKS, Unreal Engine, and experimental ZBrush.</strong>
+  <strong>Local MCP bridges for Blender, Houdini, SOLIDWORKS, Unreal Engine, and experimental ZBrush, Substance 3D Painter, and Substance 3D Designer.</strong>
 </p>
 
 <p align="center">
@@ -13,6 +13,8 @@
     <a href="solidworks-mcp/"><img src="https://img.shields.io/badge/SOLIDWORKS-2022%2B%20Windows-orange?style=flat-square" alt="SOLIDWORKS 2022+ Windows"></a>
     <a href="unreal-mcp/"><img src="https://img.shields.io/badge/Unreal-5.4%2B-orange?style=flat-square" alt="Unreal Engine 5.4+"></a>
     <a href="zbrush-mcp/"><img src="https://img.shields.io/badge/ZBrush-2026%2B%20experimental-orange?style=flat-square" alt="ZBrush 2026+ experimental"></a>
+    <a href="substance-painter-mcp/"><img src="https://img.shields.io/badge/Painter-10.1%2B%20experimental-orange?style=flat-square" alt="Substance 3D Painter 10.1+ experimental"></a>
+    <a href="substance-designer-mcp/"><img src="https://img.shields.io/badge/Designer-11.2.1%2B%20experimental-orange?style=flat-square" alt="Substance 3D Designer 11.2.1+ experimental"></a>
     <a href="blender-mcp/"><img src="https://img.shields.io/badge/Cursor-MCP-111111?style=flat-square" alt="Cursor MCP"></a>
     <a href="blender-mcp/"><img src="https://img.shields.io/badge/telemetry-none-7dffa3?style=flat-square" alt="No telemetry"></a>
 </p>
@@ -34,14 +36,16 @@ Local, no-telemetry fork of the [ahujasid/blender-mcp](https://github.com/ahujas
 | [SOLIDWORKS MCP](solidworks-mcp/) | `127.0.0.1:9878` | [`solidworks-mcp/README.md`](solidworks-mcp/README.md) |
 | [Unreal MCP](unreal-mcp/) | `127.0.0.1:9879` | [`unreal-mcp/README.md`](unreal-mcp/README.md) |
 | [ZBrush MCP](zbrush-mcp/) (experimental) | `127.0.0.1:9880` | [`zbrush-mcp/README.md`](zbrush-mcp/README.md) |
+| [Substance 3D Painter MCP](substance-painter-mcp/) (experimental) | `127.0.0.1:9881` | [`substance-painter-mcp/README.md`](substance-painter-mcp/README.md) |
+| [Substance 3D Designer MCP](substance-designer-mcp/) (experimental) | `127.0.0.1:9882` | [`substance-designer-mcp/README.md`](substance-designer-mcp/README.md) |
 
-There are **two processes** per DCC. Cursor spawning the MCP (green in **Customize → MCPs**, tools listed) is not the same as Blender, Houdini, the SOLIDWORKS listener, the Unreal Editor listener, or the ZBrush listener being up on that port.
+There are **two processes** per DCC. Cursor spawning the MCP (green in **Customize → MCPs**, tools listed) is not the same as Blender, Houdini, the SOLIDWORKS listener, the Unreal Editor listener, the ZBrush listener, the Painter plugin, or the Designer plugin being up on that port.
 
 ```
 You → local Cursor Agent  →  plygon-*-mcp (stdio / uvx)
-                          →  TCP 127.0.0.1:9876, :9877, :9878, :9879, or :9880
-                          →  add-on / package / SOLIDWORKS listener / Unreal Editor listener / ZBrush listener
-                          →  your .blend / .hip / .sldprt / level / ZBrush tool
+                          →  TCP 127.0.0.1:9876 through :9882
+                          →  add-on / package / listener / in-app plugin
+                          →  your .blend / .hip / .sldprt / level / ZBrush tool / .spp / .sbs
 ```
 
 A **Cloud Agent** cannot reach the DCC on your PC. `127.0.0.1` in the cloud is not your machine. Ping only from a **local Agent** chat.
@@ -66,8 +70,8 @@ This is not a 300-tool kitchen sink. It's the layer tech artists actually keep: 
 Follow every numbered step. Cursor needs three separate pieces:
 
 1. `uvx`, which starts each MCP client.
-2. The Blender add-on, the Houdini package, the SOLIDWORKS listener on Windows, the Unreal Editor listener, and the experimental ZBrush listener.
-3. One valid Cursor `mcp.json`. Blender and Houdini can share it. Add `plygon-solidworks`, `plygon-unreal`, and `plygon-zbrush` in that same object when you want those bridges.
+2. The Blender add-on, the Houdini package, the SOLIDWORKS listener on Windows, the Unreal Editor listener, and the experimental ZBrush, Substance 3D Painter, and Substance 3D Designer listeners.
+3. One valid Cursor `mcp.json`. Blender and Houdini can share it. Add `plygon-solidworks`, `plygon-unreal`, `plygon-zbrush`, `plygon-substance-painter`, and `plygon-substance-designer` in that same object when you want those bridges.
 
 Green rows in Cursor prove only item 1. They do not prove that Blender or Houdini is listening.
 
@@ -80,7 +84,7 @@ Green rows in Cursor prove only item 1. They do not prove that Blender or Houdin
 3. Click **Download ZIP**.
 4. Open Downloads and extract the ZIP.
 5. Move the extracted folder to a permanent location. Example: `C:\Users\<your-name>\Documents\Plygon-mcp`.
-6. Open that folder and confirm it contains this `README.md`, `blender-mcp`, `houdini-mcp`, `solidworks-mcp`, `unreal-mcp`, `zbrush-mcp`, and `scripts`.
+6. Open that folder and confirm it contains this `README.md`, `blender-mcp`, `houdini-mcp`, `solidworks-mcp`, `unreal-mcp`, `zbrush-mcp`, `substance-painter-mcp`, `substance-designer-mcp`, and `scripts`.
 
 **With Git:** open PowerShell or Terminal and paste **one command at a time**. Press Enter and wait for the prompt before the next line. Never paste `cd` and another command on the same line.
 
@@ -96,29 +100,31 @@ cd Plygon-mcp
 
 The extracted or cloned directory is called the **repo folder** below. A `.cursor/houdini-mcp` cache directory is not the repo. A Houdini Console error about that cache folder, `fxhoudinimcp`, or `help_menu` is a different MCP — click **Close**.
 
-### Optional: pin release v0.2.3
+### Optional: pin release v0.2.4
 
 The commands and `mcp.json` blocks in this guide install the default branch. Leave them as written to keep tracking `main`.
 
-To pin the MCP servers to this release, put `@v0.2.3` immediately before `#subdirectory=` in each `--from` URL:
+To pin the MCP servers to this release, put `@v0.2.4` immediately before `#subdirectory=` in each `--from` URL:
 
 ```text
-git+https://github.com/Plygonality/Plygon-mcp.git@v0.2.3#subdirectory=blender-mcp
-git+https://github.com/Plygonality/Plygon-mcp.git@v0.2.3#subdirectory=houdini-mcp
-git+https://github.com/Plygonality/Plygon-mcp.git@v0.2.3#subdirectory=solidworks-mcp
-git+https://github.com/Plygonality/Plygon-mcp.git@v0.2.3#subdirectory=unreal-mcp
-git+https://github.com/Plygonality/Plygon-mcp.git@v0.2.3#subdirectory=zbrush-mcp
+git+https://github.com/Plygonality/Plygon-mcp.git@v0.2.4#subdirectory=blender-mcp
+git+https://github.com/Plygonality/Plygon-mcp.git@v0.2.4#subdirectory=houdini-mcp
+git+https://github.com/Plygonality/Plygon-mcp.git@v0.2.4#subdirectory=solidworks-mcp
+git+https://github.com/Plygonality/Plygon-mcp.git@v0.2.4#subdirectory=unreal-mcp
+git+https://github.com/Plygonality/Plygon-mcp.git@v0.2.4#subdirectory=zbrush-mcp
+git+https://github.com/Plygonality/Plygon-mcp.git@v0.2.4#subdirectory=substance-painter-mcp
+git+https://github.com/Plygonality/Plygon-mcp.git@v0.2.4#subdirectory=substance-designer-mcp
 ```
 
-v0.2.1 and earlier have no Unreal support. Do not point `unreal-mcp` at those tags. v0.2.2 and earlier have no ZBrush support. Do not point `zbrush-mcp` at those tags. The ZBrush bridge is experimental.
+v0.2.1 and earlier have no Unreal support. Do not point `unreal-mcp` at those tags. v0.2.2 and earlier have no ZBrush support. Do not point `zbrush-mcp` at those tags. v0.2.3 and earlier have no Substance 3D Painter or Substance 3D Designer support. Do not point those packages at older tags. ZBrush, Painter, and Designer are experimental.
 
-The Blender add-on and the Houdini package are copied from a local checkout, not by `uvx`. To pin those, clone the tag and run the installers from that folder. `scripts/start-solidworks.cmd` starts the listener from that same checkout. The Unreal listener is the `unreal-mcp/editor` folder in that checkout. The ZBrush listener is the single file `zbrush-mcp/listener/plygon_zbrush_mcp.py` in that checkout. ZBrush support starts at v0.2.3.
+The Blender add-on and the Houdini package are copied from a local checkout, not by `uvx`. To pin those, clone the tag and run the installers from that folder. `scripts/start-solidworks.cmd` starts the listener from that same checkout. The Unreal listener is the `unreal-mcp/editor` folder in that checkout. The ZBrush listener is the single file `zbrush-mcp/listener/plygon_zbrush_mcp.py` in that checkout. ZBrush support starts at v0.2.3. The Painter listener is `substance-painter-mcp/listener/plygon_substance_painter_mcp.py`. The Designer listener is `substance-designer-mcp/listener/plygon_substance_designer_mcp.py`. Those two bridges start at v0.2.4. Each package README is the install guide for that app.
 
 ```bash
-git clone --branch v0.2.3 https://github.com/Plygonality/Plygon-mcp.git
+git clone --branch v0.2.4 https://github.com/Plygonality/Plygon-mcp.git
 ```
 
-The raw add-on file for the tag is https://raw.githubusercontent.com/Plygonality/Plygon-mcp/v0.2.3/blender-mcp/addon/blender_mcp_addon.py.
+The raw add-on file for the tag is https://raw.githubusercontent.com/Plygonality/Plygon-mcp/v0.2.4/blender-mcp/addon/blender_mcp_addon.py.
 
 ### Step 1 — Install `uv` once
 
@@ -170,7 +176,7 @@ Do not use `pip install uv`. The commands above put `uv` and `uvx` in the locati
 
 Two programs are involved. The add-on runs inside Blender and listens on `127.0.0.1:9876`. The MCP server is a separate process named `plygon-blender-mcp`. Cursor starts that process with `uvx`. `uvx` does not install the add-on.
 
-`bl_info` in the add-on sets `"blender": (3, 0, 0)` and `"version": (1, 1, 0)`. Use Blender 3.0.0 or newer. The add-on version is 1.1.0. The Python packages `plygon-blender-mcp`, `plygon-houdini-mcp`, `plygon-solidworks-mcp`, `plygon-unreal-mcp`, and `plygon-zbrush-mcp` are 0.2.3. The ZBrush package is experimental.
+`bl_info` in the add-on sets `"blender": (3, 0, 0)` and `"version": (1, 1, 0)`. Use Blender 3.0.0 or newer. The add-on version is 1.1.0. The Python packages `plygon-blender-mcp`, `plygon-houdini-mcp`, `plygon-solidworks-mcp`, `plygon-unreal-mcp`, `plygon-zbrush-mcp`, `plygon-substance-painter-mcp`, and `plygon-substance-designer-mcp` are 0.2.4. ZBrush, Painter, and Designer are experimental.
 
 Blender installs this add-on as one file, `blender_mcp_addon.py`. Do not zip it. A legacy add-on with a single `.py` file is installed from that file.
 
@@ -322,7 +328,7 @@ Then:
 }
 ```
 
-**Windows, Houdini and Blender.** The `plygon-houdini` entry is the working Houdini config. `plygon-blender` sits beside it. The same text is in [`configs/cursor.mcp.windows.json`](configs/cursor.mcp.windows.json).
+**Windows, every bridge.** This block is the same text as [`configs/cursor.mcp.windows.json`](configs/cursor.mcp.windows.json). It includes Blender, Houdini, SOLIDWORKS, Unreal, ZBrush, Substance 3D Painter, and Substance 3D Designer.
 
 ```json
 {
@@ -399,6 +405,36 @@ Then:
       "env": {
         "ZBRUSH_HOST": "127.0.0.1",
         "ZBRUSH_PORT": "9880",
+        "PYTHONUTF8": "1"
+      }
+    },
+    "plygon-substance-painter": {
+      "command": "cmd",
+      "args": [
+        "/c",
+        "%USERPROFILE%\\.local\\bin\\uvx.exe",
+        "--from",
+        "git+https://github.com/Plygonality/Plygon-mcp.git@v0.2.4#subdirectory=substance-painter-mcp",
+        "plygon-substance-painter-mcp"
+      ],
+      "env": {
+        "SUBSTANCE_PAINTER_HOST": "127.0.0.1",
+        "SUBSTANCE_PAINTER_PORT": "9881",
+        "PYTHONUTF8": "1"
+      }
+    },
+    "plygon-substance-designer": {
+      "command": "cmd",
+      "args": [
+        "/c",
+        "%USERPROFILE%\\.local\\bin\\uvx.exe",
+        "--from",
+        "git+https://github.com/Plygonality/Plygon-mcp.git@v0.2.4#subdirectory=substance-designer-mcp",
+        "plygon-substance-designer-mcp"
+      ],
+      "env": {
+        "SUBSTANCE_DESIGNER_HOST": "127.0.0.1",
+        "SUBSTANCE_DESIGNER_PORT": "9882",
         "PYTHONUTF8": "1"
       }
     }
@@ -628,6 +664,36 @@ The `plygon-houdini` entry below is the working Windows Houdini config. Keep it.
         "ZBRUSH_PORT": "9880",
         "PYTHONUTF8": "1"
       }
+    },
+    "plygon-substance-painter": {
+      "command": "cmd",
+      "args": [
+        "/c",
+        "%USERPROFILE%\\.local\\bin\\uvx.exe",
+        "--from",
+        "git+https://github.com/Plygonality/Plygon-mcp.git@v0.2.4#subdirectory=substance-painter-mcp",
+        "plygon-substance-painter-mcp"
+      ],
+      "env": {
+        "SUBSTANCE_PAINTER_HOST": "127.0.0.1",
+        "SUBSTANCE_PAINTER_PORT": "9881",
+        "PYTHONUTF8": "1"
+      }
+    },
+    "plygon-substance-designer": {
+      "command": "cmd",
+      "args": [
+        "/c",
+        "%USERPROFILE%\\.local\\bin\\uvx.exe",
+        "--from",
+        "git+https://github.com/Plygonality/Plygon-mcp.git@v0.2.4#subdirectory=substance-designer-mcp",
+        "plygon-substance-designer-mcp"
+      ],
+      "env": {
+        "SUBSTANCE_DESIGNER_HOST": "127.0.0.1",
+        "SUBSTANCE_DESIGNER_PORT": "9882",
+        "PYTHONUTF8": "1"
+      }
     }
   }
 }
@@ -697,6 +763,30 @@ The `plygon-houdini` entry below is the working Windows Houdini config. Keep it.
         "ZBRUSH_HOST": "127.0.0.1",
         "ZBRUSH_PORT": "9880"
       }
+    },
+    "plygon-substance-painter": {
+      "command": "${userHome}/.local/bin/uvx",
+      "args": [
+        "--from",
+        "git+https://github.com/Plygonality/Plygon-mcp.git@v0.2.4#subdirectory=substance-painter-mcp",
+        "plygon-substance-painter-mcp"
+      ],
+      "env": {
+        "SUBSTANCE_PAINTER_HOST": "127.0.0.1",
+        "SUBSTANCE_PAINTER_PORT": "9881"
+      }
+    },
+    "plygon-substance-designer": {
+      "command": "${userHome}/.local/bin/uvx",
+      "args": [
+        "--from",
+        "git+https://github.com/Plygonality/Plygon-mcp.git@v0.2.4#subdirectory=substance-designer-mcp",
+        "plygon-substance-designer-mcp"
+      ],
+      "env": {
+        "SUBSTANCE_DESIGNER_HOST": "127.0.0.1",
+        "SUBSTANCE_DESIGNER_PORT": "9882"
+      }
     }
   }
 }
@@ -707,7 +797,7 @@ The same complete files are stored at [`configs/cursor.mcp.windows.json`](config
 10. Press **Ctrl+S** on Windows/Linux or **Cmd+S** on macOS.
 11. If every MCP disappears immediately, the JSON is invalid. Press **Ctrl+Z**/**Cmd+Z**, check commas and braces, and save again.
 12. Go back to **Customize** → **MCPs**.
-13. Find **plygon-blender**, **plygon-houdini**, **plygon-solidworks** if you added it, **plygon-unreal**, and **plygon-zbrush** if you added it.
+13. Find **plygon-blender**, **plygon-houdini**, **plygon-solidworks**, **plygon-unreal**, **plygon-zbrush**, **plygon-substance-painter**, and **plygon-substance-designer** for the apps you installed.
 14. Turn the toggles on for the DCCs you installed.
 15. Wait for those rows to become green and show their tool lists.
 16. If a row is red, click it → **Show Output** and use the troubleshooting table below.
@@ -776,6 +866,14 @@ ZBrush is the fifth bridge. It is experimental. The listener is one Python file 
 
 v0.2.2 and earlier have no ZBrush support. The API cannot read vertex positions, normals, UVs, or polypaint, and it cannot create brush strokes. Modal notes block the bridge. The Windows timer is not a Maxon-supported API.
 
+#### Substance 3D Painter quick check
+
+Painter 10.1 or newer. Copy `substance-painter-mcp/listener/plygon_substance_painter_mcp.py` into `Documents\Adobe\Adobe Substance 3D Painter\python\plugins`. In Painter, click **Python**, then **plygon_substance_painter_mcp**. The log must show `listening on 127.0.0.1:9881`. The combined `mcp.json` blocks above already include `plygon-substance-painter`, pinned to `v0.2.4` on Windows. v0.2.3 and earlier have no Painter support. The package README in `substance-painter-mcp/` is the full Windows 11 procedure, including the zip download and the `cmd /c` `uvx.exe` entry.
+
+#### Substance 3D Designer quick check
+
+Designer 11.2.1 or newer. Copy `substance-designer-mcp/listener/plygon_substance_designer_mcp.py` to `Documents\PlygonMCP\substance-designer\`. In Designer, click **Tools**, **Plugin Manager**, **Browse**, and open that file. The console must show `listening on 127.0.0.1:9882`. The combined `mcp.json` blocks above already include `plygon-substance-designer`, pinned to `v0.2.4` on Windows. v0.2.3 and earlier have no Designer support. The package README in `substance-designer-mcp/` is the full Windows 11 procedure.
+
 ### Final checklist
 
 - [ ] Blender add-on enabled; panel says **Online · port 9876**.
@@ -783,16 +881,22 @@ v0.2.2 and earlier have no ZBrush support. The API cannot read vertex positions,
 - [ ] SOLIDWORKS is open and `start-solidworks.cmd` says **listening on 127.0.0.1:9878** (Windows only).
 - [ ] Unreal Editor Output Log says **listening on 127.0.0.1:9879**.
 - [ ] ZBrush console says **listening on 127.0.0.1:9880** (experimental, full ZBrush 2026.0 or newer, Windows).
+- [ ] Substance 3D Painter log says **listening on 127.0.0.1:9881** (experimental, Painter 10.1 or newer).
+- [ ] Substance 3D Designer console says **listening on 127.0.0.1:9882** (experimental, Designer 11.2.1 or newer).
 - [ ] Cursor **Customize → MCPs → plygon-blender** is green with tools.
 - [ ] Cursor **Customize → MCPs → plygon-houdini** is green with tools.
 - [ ] Cursor **Customize → MCPs → plygon-solidworks** is green with tools (Windows only).
 - [ ] Cursor **Customize → MCPs → plygon-unreal** is green with tools.
 - [ ] Cursor **Customize → MCPs → plygon-zbrush** is green with tools (experimental, Windows).
+- [ ] Cursor **Customize → MCPs → plygon-substance-painter** is green with tools (experimental).
+- [ ] Cursor **Customize → MCPs → plygon-substance-designer** is green with tools (experimental).
 - [ ] Blender ping succeeds from a local Agent.
 - [ ] Houdini ping succeeds from a local Agent.
 - [ ] SOLIDWORKS ping succeeds from a local Agent (Windows only).
 - [ ] Unreal ping succeeds from a local Agent.
 - [ ] ZBrush ping succeeds from a local Agent (experimental, Windows).
+- [ ] Painter ping succeeds from a local Agent (experimental).
+- [ ] Designer ping succeeds from a local Agent (experimental).
 - [ ] Parallel ping + scene-info calls complete without `Extra data`.
 
 ### What the agent can do
@@ -804,8 +908,10 @@ v0.2.2 and earlier have no ZBrush support. The API cannot read vertex positions,
 | SOLIDWORKS | Document and feature inspection, viewport screenshots, extruded boxes, custom properties, rebuild, Python execution against the open session, and STEP/IGES/STL/PDF export |
 | Unreal Engine | Level and actor inspection, static mesh, light, and camera spawn, transforms, delete, asset list and import, viewport screenshots, Python execution, and basic PCG |
 | ZBrush (experimental) | Subtool list and select, mesh counts, bounding box, area, and volume, view transform, button and slider access, DynaMesh, ZRemesher, divide, mesh import and export, canvas screenshot, undo shortcut, and Python execution |
+| Substance 3D Painter (experimental) | Project info, texture sets, layer list, fill insert, blending, delete, texture export, async bake, resource import, camera, Qt main-window grab, and Python execution |
+| Substance 3D Designer (experimental) | Packages, graph info, nodes, create, connect, inputs, delete, compute, output export, Qt main-window grab, and Python execution |
 
-Copy-paste task prompts: [Blender](blender-mcp/examples/prompts.md) · [Houdini](houdini-mcp/examples/prompts.md) · [SOLIDWORKS](solidworks-mcp/examples/prompts.md) · [Unreal](unreal-mcp/examples/prompts.md) · [ZBrush](zbrush-mcp/examples/prompts.md)
+Copy-paste task prompts: [Blender](blender-mcp/examples/prompts.md) · [Houdini](houdini-mcp/examples/prompts.md) · [SOLIDWORKS](solidworks-mcp/examples/prompts.md) · [Unreal](unreal-mcp/examples/prompts.md) · [ZBrush](zbrush-mcp/examples/prompts.md) · [Painter](substance-painter-mcp/examples/prompts.md) · [Designer](substance-designer-mcp/examples/prompts.md)
 
 ### Example — Houdini chess set
 
@@ -855,7 +961,7 @@ Paste these into a **local** Agent chat (not Cloud). Full copies live in [`houdi
 Windows port check:
 
 ```powershell
-Get-NetTCPConnection -LocalPort 9876,9877,9878,9879,9880 -State Listen -ErrorAction SilentlyContinue
+Get-NetTCPConnection -LocalPort 9876,9877,9878,9879,9880,9881,9882 -State Listen -ErrorAction SilentlyContinue
 ```
 
 Do not run `uvx` manually while Cursor is also launching it. Do not register the same bridge under two different names or point Cursor and another MCP app at the same DCC socket. Same-name user/project entries are merged, with project values taking precedence.
@@ -866,13 +972,13 @@ Do not run `uvx` manually while Cursor is also launching it. Do not register the
 
 After pulling or downloading a newer release:
 
-To stay on tag `v0.2.3` instead of `main`, use the pin URLs under [Optional: pin release v0.2.3](#optional-pin-release-v023). The unpinned `--from` URLs in the JSON blocks above are unchanged and still track the default branch. v0.2.1 and earlier have no Unreal support. v0.2.2 and earlier have no ZBrush support.
+To stay on tag `v0.2.4` instead of `main`, use the pin URLs under [Optional: pin release v0.2.4](#optional-pin-release-v024). The unpinned `--from` URLs in the JSON blocks above are unchanged and still track the default branch. v0.2.1 and earlier have no Unreal support. v0.2.2 and earlier have no ZBrush support. v0.2.3 and earlier have no Substance 3D Painter or Substance 3D Designer support.
 
-1. Fully quit Blender, Houdini, Unreal Editor, and ZBrush.
+1. Fully quit Blender, Houdini, Unreal Editor, ZBrush, Substance 3D Painter, and Substance 3D Designer.
 2. Replace the local repo with the new version, or run `git pull`.
 3. Re-run `.\scripts\install-blender.cmd` and `.\scripts\install-houdini.cmd` on Windows. On macOS/Linux, rerun both `"$HOME/.local/bin/uv" run --no-project python ...` commands from Steps 2 and 3.
-4. Reopen Blender and Houdini and start both listeners again. For SOLIDWORKS, open the window and run `.\scripts\start-solidworks.cmd` again. For Unreal, copy the new `unreal-mcp/editor` files or restart the editor so `init_unreal.py` reloads. For ZBrush, copy the new `zbrush-mcp/listener/plygon_zbrush_mcp.py` into the `ZBRUSH_PLUGIN_PATH` folder and restart ZBrush.
-5. Fully quit and reopen Cursor. If `uvx` still runs old code, run `uv cache clean plygon-blender-mcp`, `uv cache clean plygon-houdini-mcp`, `uv cache clean plygon-solidworks-mcp`, `uv cache clean plygon-unreal-mcp`, and `uv cache clean plygon-zbrush-mcp`, then reopen Cursor.
+4. Reopen Blender and Houdini and start both listeners again. For SOLIDWORKS, open the window and run `.\scripts\start-solidworks.cmd` again. For Unreal, copy the new `unreal-mcp/editor` files or restart the editor so `init_unreal.py` reloads. For ZBrush, copy the new `zbrush-mcp/listener/plygon_zbrush_mcp.py` into the `ZBRUSH_PLUGIN_PATH` folder and restart ZBrush. For Painter and Designer, copy the new listener file again and enable the plugin again. Each package README has the copy path.
+5. Fully quit and reopen Cursor. If `uvx` still runs old code, run `uv cache clean plygon-blender-mcp`, `uv cache clean plygon-houdini-mcp`, `uv cache clean plygon-solidworks-mcp`, `uv cache clean plygon-unreal-mcp`, `uv cache clean plygon-zbrush-mcp`, `uv cache clean plygon-substance-painter-mcp`, and `uv cache clean plygon-substance-designer-mcp`, then reopen Cursor.
 6. Repeat the final verification checklist above. The SOLIDWORKS listener is not copied into the app. Stop the old listener window and run `.\scripts\start-solidworks.cmd` again.
 
 The DCC-side add-on/package is copied into Blender/Houdini. A Git update alone does not replace those installed copies.

@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+## 0.2.4 - 2026-12-03
+
+### Added
+
+- Substance 3D Painter is a sixth local bridge, `substance-painter-mcp/`, on `127.0.0.1:9881`. It is experimental. One Python file runs inside Painter 10.1 or newer from the user `python/plugins` folder. `start_plugin()` and `close_plugin()` are the entry points. A background thread accepts newline JSON. A `QTimer` on the Qt UI thread runs `substance_painter` calls. Layer edits use `ScopedModification`. Painter documents no scripted undo call and no viewport screenshot function. `capture_main_window` is a Qt grab of the main window. Baking is asynchronous. This is not Adobe's `--enable-remote-scripting` HTTP port. v0.2.3 and earlier have no Painter support.
+- Substance 3D Designer is a seventh local bridge, `substance-designer-mcp/`, on `127.0.0.1:9882`. It is experimental. One Python file is loaded by the Plugin Manager. `initializeSDPlugin()` and `uninitializeSDPlugin()` are the entry points. A background thread accepts newline JSON. A `QTimer` on the Qt UI thread runs `sd` calls, which Adobe says must stay on the main thread. Graph edits use `SDHistoryUtils.UndoGroup`. The public undo page does not document a scripted undo call. Output export calls `sd.tools.export.exportSDGraphOutputs` when Designer ships it. `capture_main_window` is a Qt grab of the main window. v0.2.3 and earlier have no Designer support.
+- Package versions for Blender, Houdini, SOLIDWORKS, Unreal, ZBrush, Painter, and Designer are 0.2.4. The Blender add-on `bl_info` version stays `(1, 1, 0)`.
+
 ## 0.2.3 - 2026-12-01
 
 ### Added

@@ -74,6 +74,36 @@
         "ZBRUSH_PORT": "9880",
         "PYTHONUTF8": "1"
       }
+    },
+    "plygon-substance-painter": {
+      "command": "cmd",
+      "args": [
+        "/c",
+        "%USERPROFILE%\\.local\\bin\\uvx.exe",
+        "--from",
+        "git+https://github.com/Plygonality/Plygon-mcp.git@v0.2.4#subdirectory=substance-painter-mcp",
+        "plygon-substance-painter-mcp"
+      ],
+      "env": {
+        "SUBSTANCE_PAINTER_HOST": "127.0.0.1",
+        "SUBSTANCE_PAINTER_PORT": "9881",
+        "PYTHONUTF8": "1"
+      }
+    },
+    "plygon-substance-designer": {
+      "command": "cmd",
+      "args": [
+        "/c",
+        "%USERPROFILE%\\.local\\bin\\uvx.exe",
+        "--from",
+        "git+https://github.com/Plygonality/Plygon-mcp.git@v0.2.4#subdirectory=substance-designer-mcp",
+        "plygon-substance-designer-mcp"
+      ],
+      "env": {
+        "SUBSTANCE_DESIGNER_HOST": "127.0.0.1",
+        "SUBSTANCE_DESIGNER_PORT": "9882",
+        "PYTHONUTF8": "1"
+      }
     }
   }
 }

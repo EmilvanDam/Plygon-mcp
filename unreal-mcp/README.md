@@ -80,35 +80,35 @@ The editor runs `Content\Python\init_unreal.py` on startup. That file starts the
 
 Use either the copy into `Content\Python` or the Project Settings paths in section 4b. Use one of them. If you use both, the second start prints that the server is already running. That is not a failure, but you then have two copies to update later.
 
-### 4a. Download v0.2.3 and copy the files
+### 4a. Download v0.2.4 and copy the files
 
 Stay in the same Windows PowerShell window from section 2.
 
-Paste this block and press Enter. It downloads the v0.2.3 source zip and extracts it under your user folder.
+Paste this block and press Enter. It downloads the v0.2.4 source zip and extracts it under your user folder.
 
 ```powershell
-$zip = "$env:TEMP\Plygon-mcp-v0.2.3.zip"
-$dest = "$env:USERPROFILE\Plygon-mcp-0.2.3"
-Invoke-WebRequest -Uri "https://github.com/Plygonality/Plygon-mcp/archive/refs/tags/v0.2.3.zip" -OutFile $zip
+$zip = "$env:TEMP\Plygon-mcp-v0.2.4.zip"
+$dest = "$env:USERPROFILE\Plygon-mcp-0.2.4"
+Invoke-WebRequest -Uri "https://github.com/Plygonality/Plygon-mcp/archive/refs/tags/v0.2.4.zip" -OutFile $zip
 if (Test-Path $dest) { Remove-Item $dest -Recurse -Force }
 Expand-Archive -Path $zip -DestinationPath "$env:USERPROFILE" -Force
 Get-ChildItem "$dest\unreal-mcp\editor"
 ```
 
-The zip's top folder is `Plygon-mcp-0.2.3`, so `$dest` is `%USERPROFILE%\Plygon-mcp-0.2.3`.
+The zip's top folder is `Plygon-mcp-0.2.4`, so `$dest` is `%USERPROFILE%\Plygon-mcp-0.2.4`.
 
-Expected: the last command lists `init_unreal.py` and a directory `plygon_unreal_mcp`. If `Get-ChildItem` says the path does not exist, look in `%USERPROFILE%` for `Plygon-mcp-0.2.3` and set `$dest` to that folder before the copy block.
+Expected: the last command lists `init_unreal.py` and a directory `plygon_unreal_mcp`. If `Get-ChildItem` says the path does not exist, look in `%USERPROFILE%` for `Plygon-mcp-0.2.4` and set `$dest` to that folder before the copy block.
 
 Clicks, if you prefer not to download from PowerShell:
 
 1. Open https://github.com/Plygonality/Plygon-mcp in the browser.
 2. Click the branch control that shows `main`.
 3. Click **Tags**.
-4. Click **v0.2.3**.
+4. Click **v0.2.4**.
 5. Click the green **Code** button.
 6. Click **Download ZIP**.
-7. In File Explorer, open Downloads, right-click `Plygon-mcp-0.2.3.zip`, click **Extract All**, then **Extract**.
-8. You should see `Downloads\Plygon-mcp-0.2.3\unreal-mcp\editor\init_unreal.py`.
+7. In File Explorer, open Downloads, right-click `Plygon-mcp-0.2.4.zip`, click **Extract All**, then **Extract**.
+8. You should see `Downloads\Plygon-mcp-0.2.4\unreal-mcp\editor\init_unreal.py`.
 
 Set the project folder. In File Explorer, open the folder that contains your `.uproject` file. Click the address bar and copy that path. Paste it between the quotes below, in the same Windows PowerShell window, and press Enter.
 
@@ -118,10 +118,10 @@ $Project = "C:\Users\YourName\Documents\Unreal Projects\MyProject"
 
 Replace that example with your path. `$Project` is a folder, not the `.uproject` file. Expected: the prompt returns and prints nothing.
 
-Paste this copy block in the same window and press Enter. If you used **Extract All** instead of the download block, change `$dest` in the first line to the extracted folder, for example `C:\Users\YourName\Downloads\Plygon-mcp-0.2.3`.
+Paste this copy block in the same window and press Enter. If you used **Extract All** instead of the download block, change `$dest` in the first line to the extracted folder, for example `C:\Users\YourName\Downloads\Plygon-mcp-0.2.4`.
 
 ```powershell
-$dest = "$env:USERPROFILE\Plygon-mcp-0.2.3"
+$dest = "$env:USERPROFILE\Plygon-mcp-0.2.4"
 New-Item -ItemType Directory -Force -Path "$Project\Content\Python" | Out-Null
 Copy-Item "$dest\unreal-mcp\editor\init_unreal.py" "$Project\Content\Python\init_unreal.py" -Force
 Copy-Item "$dest\unreal-mcp\editor\plygon_unreal_mcp" "$Project\Content\Python\plygon_unreal_mcp" -Recurse -Force
@@ -135,7 +135,7 @@ Expected: the two `Test-Path` lines each print `True`. If either prints `False`,
 
 Use this only if you did not copy the files into `Content\Python`.
 
-The extracted editor folder must already be on disk from section 4a. Example path: `C:\Users\YourName\Plygon-mcp-0.2.3\unreal-mcp\editor`.
+The extracted editor folder must already be on disk from section 4a. Example path: `C:\Users\YourName\Plygon-mcp-0.2.4\unreal-mcp\editor`.
 
 1. In Unreal, click **Edit**, then **Project Settings**.
 2. On the left, under **Plugins**, click **Python**.
@@ -188,7 +188,7 @@ For a user named `YourName`, that is `C:\Users\YourName\.cursor\mcp.json`.
         "/c",
         "%USERPROFILE%\\.local\\bin\\uvx.exe",
         "--from",
-        "git+https://github.com/Plygonality/Plygon-mcp.git@v0.2.3#subdirectory=unreal-mcp",
+        "git+https://github.com/Plygonality/Plygon-mcp.git@v0.2.4#subdirectory=unreal-mcp",
         "plygon-unreal-mcp"
       ],
       "env": {
@@ -201,7 +201,7 @@ For a user named `YourName`, that is `C:\Users\YourName\.cursor\mcp.json`.
 }
 ```
 
-5. If `plygon-blender` or `plygon-houdini` is already in the file, do not delete those entries. Add `plygon-unreal` inside the same `"mcpServers"` object, with a comma between entries. This complete file is a valid example with Blender, Houdini, and Unreal. The Unreal URL is pinned to `v0.2.3`. The Blender and Houdini URLs in this example are the unpinned ones. If your file already has those two, keep their existing URLs and only add the `plygon-unreal` object. If you also have `plygon-solidworks`, keep it and add a comma before `plygon-unreal`.
+5. If `plygon-blender` or `plygon-houdini` is already in the file, do not delete those entries. Add `plygon-unreal` inside the same `"mcpServers"` object, with a comma between entries. This complete file is a valid example with Blender, Houdini, and Unreal. The Unreal URL is pinned to `v0.2.4`. The Blender and Houdini URLs in this example are the unpinned ones. If your file already has those two, keep their existing URLs and only add the `plygon-unreal` object. If you also have `plygon-solidworks`, keep it and add a comma before `plygon-unreal`.
 
 ```json
 {
@@ -242,7 +242,7 @@ For a user named `YourName`, that is `C:\Users\YourName\.cursor\mcp.json`.
         "/c",
         "%USERPROFILE%\\.local\\bin\\uvx.exe",
         "--from",
-        "git+https://github.com/Plygonality/Plygon-mcp.git@v0.2.3#subdirectory=unreal-mcp",
+        "git+https://github.com/Plygonality/Plygon-mcp.git@v0.2.4#subdirectory=unreal-mcp",
         "plygon-unreal-mcp"
       ],
       "env": {
@@ -403,8 +403,8 @@ Spawn, move, delete, import, PCG edits, and `execute_python` are each one editor
 
 1. Quit Unreal Editor: **File**, then **Exit**. If that menu item differs, close the editor window.
 2. Quit Cursor from the system tray: right-click the Cursor icon, then **Quit**.
-3. In Windows PowerShell, repeat the download block and the copy block from section 4. For a newer tag, change `v0.2.3` in the zip URL and change `$dest` to `%USERPROFILE%\Plygon-mcp-` plus the version without the leading `v`. A tag `v0.2.4` would extract to `Plygon-mcp-0.2.4`.
-4. In `%USERPROFILE%\.cursor\mcp.json`, change `@v0.2.3` in the Unreal URL to the same new tag. Save the file.
+3. In Windows PowerShell, repeat the download block and the copy block from section 4. For a newer tag, change `v0.2.4` in the zip URL and change `$dest` to `%USERPROFILE%\Plygon-mcp-` plus the version without the leading `v`. A tag `v0.2.5` would extract to `Plygon-mcp-0.2.5`.
+4. In `%USERPROFILE%\.cursor\mcp.json`, change `@v0.2.4` in the Unreal URL to the same new tag. Save the file.
 5. Paste this in Windows PowerShell and press Enter:
 
 ```powershell

@@ -1,0 +1,19 @@
+{
+  "mcpServers": {
+    "plygon-substance-painter": {
+      "command": "cmd",
+      "args": [
+        "/c",
+        "%USERPROFILE%\\.local\\bin\\uvx.exe",
+        "--from",
+        "git+https://github.com/Plygonality/Plygon-mcp.git@v0.2.4#subdirectory=substance-painter-mcp",
+        "plygon-substance-painter-mcp"
+      ],
+      "env": {
+        "SUBSTANCE_PAINTER_HOST": "127.0.0.1",
+        "SUBSTANCE_PAINTER_PORT": "9881",
+        "PYTHONUTF8": "1"
+      }
+    }
+  }
+}

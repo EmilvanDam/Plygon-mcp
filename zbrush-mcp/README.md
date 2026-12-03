@@ -8,7 +8,7 @@ Use a local Cursor Agent chat. A Cloud Agent cannot reach ZBrush on your PC.
 
 ZBrushCore is unsupported. ZBrush 2025 and older are unsupported. The listener refuses a version below 2026.0 and a session whose `zbrush_info(1)` value is 0 (demo). The API does not document a flag that identifies ZBrushCore, so a Core install is not detected by name.
 
-The `@v0.2.3` download and the `@v0.2.3` pin in `mcp.json` work after the `v0.2.3` tag exists on GitHub. This guide uses that tag.
+The `@v0.2.4` download and the `@v0.2.4` pin in `mcp.json` work after the `v0.2.4` tag exists on GitHub. This guide uses that tag.
 
 ## 1. What you need
 
@@ -55,16 +55,16 @@ Expected: one version line. Do not continue until you see it.
 
 ZBrush runs every `*.py` file in each folder listed by the user environment variable `ZBRUSH_PLUGIN_PATH`. One file is enough. The file is `plygon_zbrush_mcp.py`.
 
-### 3a. Download v0.2.3
+### 3a. Download v0.2.4
 
 Stay in the same Windows PowerShell window.
 
-Paste this block and press Enter. It downloads the v0.2.3 source zip, extracts it, and copies the listener into `Documents\PlygonMCP`.
+Paste this block and press Enter. It downloads the v0.2.4 source zip, extracts it, and copies the listener into `Documents\PlygonMCP`.
 
 ```powershell
-$zip = "$env:TEMP\Plygon-mcp-v0.2.3.zip"
-$dest = "$env:USERPROFILE\Plygon-mcp-0.2.3"
-Invoke-WebRequest -Uri "https://github.com/Plygonality/Plygon-mcp/archive/refs/tags/v0.2.3.zip" -OutFile $zip
+$zip = "$env:TEMP\Plygon-mcp-v0.2.4.zip"
+$dest = "$env:USERPROFILE\Plygon-mcp-0.2.4"
+Invoke-WebRequest -Uri "https://github.com/Plygonality/Plygon-mcp/archive/refs/tags/v0.2.4.zip" -OutFile $zip
 if (Test-Path $dest) { Remove-Item $dest -Recurse -Force }
 Expand-Archive -Path $zip -DestinationPath "$env:USERPROFILE" -Force
 New-Item -ItemType Directory -Force -Path "$env:USERPROFILE\Documents\PlygonMCP" | Out-Null
@@ -72,9 +72,9 @@ Copy-Item "$dest\zbrush-mcp\listener\plygon_zbrush_mcp.py" "$env:USERPROFILE\Doc
 Get-Item "$env:USERPROFILE\Documents\PlygonMCP\plygon_zbrush_mcp.py"
 ```
 
-The zip's top folder is `Plygon-mcp-0.2.3`, so `$dest` is `%USERPROFILE%\Plygon-mcp-0.2.3`.
+The zip's top folder is `Plygon-mcp-0.2.4`, so `$dest` is `%USERPROFILE%\Plygon-mcp-0.2.4`.
 
-Expected: one file listing. `Name` is `plygon_zbrush_mcp.py` and `Length` is greater than 0. If `Copy-Item` says the source path does not exist, the tag download did not extract where `$dest` points. Look in `%USERPROFILE%` for a folder whose name starts with `Plygon-mcp-0.2.3` and set `$dest` to that folder, then run the `Copy-Item` line and the `Get-Item` line again.
+Expected: one file listing. `Name` is `plygon_zbrush_mcp.py` and `Length` is greater than 0. If `Copy-Item` says the source path does not exist, the tag download did not extract where `$dest` points. Look in `%USERPROFILE%` for a folder whose name starts with `Plygon-mcp-0.2.4` and set `$dest` to that folder, then run the `Copy-Item` line and the `Get-Item` line again.
 
 Expected when the tag does not exist yet: `Invoke-WebRequest` reports a 404. Wait until the tag exists, then run the block again.
 
@@ -83,11 +83,11 @@ Clicks, if you prefer not to download from PowerShell:
 1. Open https://github.com/Plygonality/Plygon-mcp in the browser.
 2. Click the branch control that shows `main`.
 3. Click **Tags**.
-4. Click **v0.2.3**.
+4. Click **v0.2.4**.
 5. Click the green **Code** button.
 6. Click **Download ZIP**.
-7. In File Explorer, open Downloads, right-click `Plygon-mcp-0.2.3.zip`, click **Extract All**, then **Extract**.
-8. Open `Plygon-mcp-0.2.3\zbrush-mcp\listener`.
+7. In File Explorer, open Downloads, right-click `Plygon-mcp-0.2.4.zip`, click **Extract All**, then **Extract**.
+8. Open `Plygon-mcp-0.2.4\zbrush-mcp\listener`.
 9. Copy `plygon_zbrush_mcp.py`.
 10. In File Explorer, open `Documents`. Create a folder named `PlygonMCP` if it is not there. Paste the file into that folder.
 11. You should see `C:\Users\YourName\Documents\PlygonMCP\plygon_zbrush_mcp.py`.
@@ -196,7 +196,7 @@ Leave ZBrush open.
 6. Click **+ New MCP Server** or **Add a Custom MCP Server**.
 7. Cursor opens `%USERPROFILE%\.cursor\mcp.json`. That file is `C:\Users\YourName\.cursor\mcp.json`.
 
-The block below is a complete file. The ZBrush URL is pinned to `v0.2.3`. The other four URLs track the default branch. If your file already has `plygon-blender`, `plygon-houdini`, `plygon-solidworks`, or `plygon-unreal`, keep those entries as they are and add only the `plygon-zbrush` object inside the same `"mcpServers"` object. Put a comma between objects. Do not add a second `"mcpServers"` object.
+The block below is a complete file. The ZBrush URL is pinned to `v0.2.4`. The other four URLs track the default branch. If your file already has `plygon-blender`, `plygon-houdini`, `plygon-solidworks`, or `plygon-unreal`, keep those entries as they are and add only the `plygon-zbrush` object inside the same `"mcpServers"` object. Put a comma between objects. Do not add a second `"mcpServers"` object.
 
 If the file is empty, or it only contains `"mcpServers": {}`, replace the whole file with this block.
 
@@ -271,7 +271,7 @@ Where to paste: `%USERPROFILE%\.cursor\mcp.json`, in the editor Cursor just open
         "/c",
         "%USERPROFILE%\\.local\\bin\\uvx.exe",
         "--from",
-        "git+https://github.com/Plygonality/Plygon-mcp.git@v0.2.3#subdirectory=zbrush-mcp",
+        "git+https://github.com/Plygonality/Plygon-mcp.git@v0.2.4#subdirectory=zbrush-mcp",
         "plygon-zbrush-mcp"
       ],
       "env": {
@@ -295,7 +295,7 @@ ZBrush only, if this PC will not use the other bridges. Paste this as the whole 
         "/c",
         "%USERPROFILE%\\.local\\bin\\uvx.exe",
         "--from",
-        "git+https://github.com/Plygonality/Plygon-mcp.git@v0.2.3#subdirectory=zbrush-mcp",
+        "git+https://github.com/Plygonality/Plygon-mcp.git@v0.2.4#subdirectory=zbrush-mcp",
         "plygon-zbrush-mcp"
       ],
       "env": {
@@ -317,7 +317,7 @@ ZBrush only, if this PC will not use the other bridges. Paste this as the whole 
 
 Expected tool names include `ping_zbrush`, `get_zbrush_info`, `list_subtools`, `select_subtool`, `get_mesh_info`, `set_transform`, `press_button`, `get_value`, `set_value`, `dynamesh`, `zremesh`, `subdivide`, `import_mesh`, `export_mesh`, `get_canvas_screenshot`, `undo`, and `execute_python`.
 
-The first start downloads the package. That can take a minute. A red row that says the git reference was not found means the `v0.2.3` tag is not on GitHub yet.
+The first start downloads the package. That can take a minute. A red row that says the git reference was not found means the `v0.2.4` tag is not on GitHub yet.
 
 `ZBRUSH_HOST` and `ZBRUSH_PORT` in this file are for the Cursor-side process. The listener inside ZBrush uses the same names if you set them in the user environment. Leave both at `127.0.0.1` and `9880` unless you set both sides to the same other port. Do not use port 9876. That port is the Blender bridge.
 
@@ -484,8 +484,8 @@ Expected: `"executed": true` and the tool path in `stdout`. A very long print en
 
 1. Quit ZBrush.
 2. Quit Cursor from the tray.
-3. In Windows PowerShell, run the download and copy block from section 3 again. For a later tag, change `v0.2.3` in the zip URL and change `$dest` to `%USERPROFILE%\Plygon-mcp-` plus the version without the leading `v`.
-4. In `%USERPROFILE%\.cursor\mcp.json`, change `@v0.2.3` in the ZBrush URL to the same tag. Save.
+3. In Windows PowerShell, run the download and copy block from section 3 again. For a later tag, change `v0.2.4` in the zip URL and change `$dest` to `%USERPROFILE%\Plygon-mcp-` plus the version without the leading `v`.
+4. In `%USERPROFILE%\.cursor\mcp.json`, change `@v0.2.4` in the ZBrush URL to the same tag. Save.
 5. Paste this in Windows PowerShell and press Enter:
 
 ```powershell
@@ -521,7 +521,7 @@ If **Serve** is running and you only want the fallback loop to end, click **ZScr
 
 | What you see | What to do |
 |---|---|
-| `Invoke-WebRequest` returns 404 for the v0.2.3 zip | The tag is not on GitHub yet. The pin in `mcp.json` fails the same way. Use the tag after it exists. |
+| `Invoke-WebRequest` returns 404 for the v0.2.4 zip | The tag is not on GitHub yet. The pin in `mcp.json` fails the same way. Use the tag after it exists. |
 | `uvx` is not recognized, or the MCP row is red with that text | The command in `mcp.json` must be `cmd`, `/c`, and `%USERPROFILE%\.local\bin\uvx.exe`. Quit Cursor from the tray and open it again. |
 | Installer says `uv.exe` is being used by another process | Quit Cursor from the tray. If `& "$env:USERPROFILE\.local\bin\uvx.exe" --version` already prints a version, skip the installer. |
 | Console has no listening line after restart | Confirm `ZBRUSH_PLUGIN_PATH` with the PowerShell line in section 3b. Confirm the folder contains only `plygon_zbrush_mcp.py` and that ZBrush was fully quit after the variable was set. Then paste the `runpy.run_path` block in the ZBrush console. |
