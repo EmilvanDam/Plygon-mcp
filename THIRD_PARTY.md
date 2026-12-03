@@ -23,4 +23,6 @@ used by the MIT project [dcc-mcp/dcc-mcp-zbrush](https://github.com/dcc-mcp/dcc-
 This repository does not copy that project's bridge and does not depend on
 `dcc-mcp-core`. Maxon does not document `SetTimer`.
 
+Substance 3D Painter MCP and Substance 3D Designer MCP are Plygon work on that same shape. The listeners call Adobe's `substance_painter` and `sd` modules inside the applications. No Substance bridge was copied. Adobe's public scripting pages were read for API names. When Designer ships `sd.tools.export.exportSDGraphOutputs`, the listener calls that installed function. That function is not vendored here.
+
 Upstream license: MIT. Copyright (c) 2025 Siddharth Ahuja — reproduced in `LICENSE`.

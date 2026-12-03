@@ -6,7 +6,7 @@
         "/c",
         "%USERPROFILE%\\.local\\bin\\uvx.exe",
         "--from",
-        "git+https://github.com/Plygonality/Plygon-mcp.git@v0.2.3#subdirectory=zbrush-mcp",
+        "git+https://github.com/Plygonality/Plygon-mcp.git@v0.2.4#subdirectory=zbrush-mcp",
         "plygon-zbrush-mcp"
       ],
       "env": {

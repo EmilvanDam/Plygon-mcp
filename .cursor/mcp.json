@@ -64,6 +64,32 @@
         "ZBRUSH_HOST": "127.0.0.1",
         "ZBRUSH_PORT": "9880"
       }
+    },
+    "plygon-substance-painter": {
+      "command": "uv",
+      "args": [
+        "run",
+        "--directory",
+        "${workspaceFolder}/substance-painter-mcp",
+        "plygon-substance-painter-mcp"
+      ],
+      "env": {
+        "SUBSTANCE_PAINTER_HOST": "127.0.0.1",
+        "SUBSTANCE_PAINTER_PORT": "9881"
+      }
+    },
+    "plygon-substance-designer": {
+      "command": "uv",
+      "args": [
+        "run",
+        "--directory",
+        "${workspaceFolder}/substance-designer-mcp",
+        "plygon-substance-designer-mcp"
+      ],
+      "env": {
+        "SUBSTANCE_DESIGNER_HOST": "127.0.0.1",
+        "SUBSTANCE_DESIGNER_PORT": "9882"
+      }
     }
   }
 }

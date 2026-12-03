@@ -31,7 +31,7 @@ import time
 import traceback
 from contextlib import redirect_stdout
 
-__version__ = "0.2.3"
+__version__ = "0.2.4"
 ADDON_PROTOCOL_VERSION = 1
 DEFAULT_HOST = "127.0.0.1"
 DEFAULT_PORT = 9880
