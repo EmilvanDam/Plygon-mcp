@@ -303,3 +303,110 @@ Expected while the plugin is running: `LocalAddress` is `127.0.0.1` and `LocalPo
 - The bridge does not paint strokes, and it does not drive Iray as a separate batch renderer. Use the structured tools for project, texture sets, layers, export, camera, and resource import.
 - Adobe's `--enable-remote-scripting` HTTP server is a different feature, usually port 60041. Do not point this MCP client at it.
 - A Cloud Agent cannot reach Painter on your PC.
+
+## Smoke test in the real app
+
+Run this on Windows 11 after `plygon_substance_painter_mcp.py` is in the Painter `python\plugins` folder (or in `python\startup`) and **plygon-substance-painter** is turned on in Cursor. This checklist does not install `uv` and does not edit `mcp.json`. Use the Cursor desktop app. A Cloud Agent cannot reach Painter on this PC.
+
+A green MCP row only means `uvx` started. The port check and the `ping_painter` result are what show that Painter is answering.
+
+1. Start **Adobe Substance 3D Painter**. Do not add `--enable-remote-scripting`. That flag opens Adobe's HTTP remote scripting port. This bridge does not use it.
+2. Wait until the main window is open. Click the **Python** menu, then click **plygon_substance_painter_mcp**. If you copied the same file into `python\startup` and the log already shows the listening line, do not click the menu item. Two copies fight over port 9881.
+3. Open the log. Click **Window**, then **Log**.
+
+Expected line:
+
+```text
+PlygonMCP: listening on 127.0.0.1:9881
+```
+
+4. Open a project that contains a mesh. Click **File**, then **Open**, and choose an existing `.spp`, or click **File**, then **New**, and pick a mesh. Leave the main window restored, not minimized. Dismiss every dialog. A dialog blocks the bridge.
+5. Leave Painter open. In Windows PowerShell, paste this and press Enter:
+
+```powershell
+Test-NetConnection 127.0.0.1 -Port 9881
+```
+
+Expected: `RemoteAddress` is `127.0.0.1`, `RemotePort` is `9881`, and `TcpTestSucceeded` is `True`. Other lines, such as `InterfaceAlias`, `SourceAddress`, and `PingSucceeded`, may also print. `TcpTestSucceeded : False` means nothing is accepting connections on 9881.
+
+6. In the Cursor desktop app, open a new **Agent** chat. Do not use Ask mode. Do not use a Cloud Agent. Paste one prompt at a time. Approve the tool call if Cursor asks. Each prompt is a chat message, not a PowerShell command and not a line in the Painter log.
+
+Ping:
+
+```text
+Call ping_painter. Do not edit the project and do not call any other tool.
+```
+
+Expected: JSON with `"pong": true` and a Painter version string such as `10.1.0` or newer.
+
+7. Read the project. Paste:
+
+```text
+Call get_project_info and list_layers. Do not insert, delete, export, or bake, and do not call any other tool.
+```
+
+Expected: `get_project_info` has `"open": true`, a project name, and `"busy": false` when Painter is idle. `list_layers` returns rows with `uid`, `name`, `type`, and `depth`. If `"open"` is false, go back to step 4 and open a project, then send this prompt again.
+
+8. Read the texture sets. You need one name for the bake later. Paste:
+
+```text
+Call list_texture_sets. Do not insert, delete, export, or bake, and do not call any other tool.
+```
+
+Expected: one or more texture set names. Write down the first name. If the list is empty, the later bake cannot run. Open a project that has a mesh and a texture set, then send this prompt again.
+
+9. Edit. Paste:
+
+```text
+Call insert_fill_layer with an empty texture_set so it uses the active stack. Do not delete the layer, do not bake, and do not call any other tool.
+```
+
+Expected: one layer row with a `uid`. In Painter's history, one entry is named `Plygon insert fill`. That name is the `ScopedModification` this tool opens. There is no scripted undo tool.
+
+10. Undo-group check. Click the Painter window. Click **Edit**, then **Undo**, or press Ctrl+Z.
+
+Expected: the fill layer from step 9 is gone. That one undo removes the group named `Plygon insert fill`. It does not undo `get_project_info`, `list_layers`, or `list_texture_sets`. Then paste:
+
+```text
+Call list_layers. Do not insert, delete, or bake, and do not call any other tool.
+```
+
+Expected: the `uid` from step 9 is not in the list.
+
+11. Screenshot. The main window must be visible, not minimized. Paste:
+
+```text
+Call capture_main_window. Do not edit the project and do not call any other tool.
+```
+
+Expected: one PNG in the chat. It is a Qt grab of the whole main window, including menus and panels. It is not a clean viewport render. A blank image means the window was minimized or covered. Restore Painter and send the same prompt again.
+
+12. Async bake. Replace `NAME` with the texture set name you wrote down in step 8. Paste:
+
+```text
+Call start_bake with texture_set set to NAME. Do not call export_textures and do not call any other tool.
+```
+
+Expected: the tool returns before baking finishes. The JSON has `"started": true`, `"async": true`, and `"texture_set"` equal to that name. If the tool returns an error instead, the project has no mesh or Painter rejected the bake. Copy the error text. Open a project that has a mesh and send this prompt again.
+
+13. While Painter may still be baking, paste:
+
+```text
+Call get_project_info. Do not edit the project and do not call any other tool.
+```
+
+Expected while the bake is running: `"busy": true`. Send the same prompt again after the bake progress has finished. Expected then: `"busy": false`. If a dialog is open, dismiss it before you send the prompt. Then paste:
+
+```text
+Call list_events. Do not edit the project and do not call any other tool.
+```
+
+Expected: one event whose `"event"` is `BakingProcessEnded`, if Painter emitted that event. The listener records `BakingProcessEnded` when that event type exists. `"count"` is the number of recorded events.
+
+### If it fails, collect this
+
+- The **Window > Log** text, including every line that starts with `PlygonMCP`. The listener prints there.
+- The log file. Click **Help**, then **Export log**, and keep the file that action writes. On disk, Painter 7.2 and newer also keeps `log.txt` in `%LOCALAPPDATA%\Adobe\Adobe Substance 3D Painter`. If that file is missing, look in `%APPDATA%\Adobe\Adobe Substance 3D Painter`.
+- The PowerShell output of `Test-NetConnection 127.0.0.1 -Port 9881`.
+- The Cursor tool error text, and the **plygon-substance-painter** MCP output (**Cursor Settings**, **MCP**, or **Customize**, then **MCPs**, the server row, **Show Output**).
+- Whether a dialog was open, and the `busy` value from the last `get_project_info`.

@@ -149,3 +149,65 @@ On a machine with SOLIDWORKS open and the listener running:
 ```powershell
 uv run python solidworks-mcp\scripts\smoke_test.py --live
 ```
+
+## Smoke test in the real app
+
+Five steps on Windows 11. This check assumes **plygon-solidworks** is turned on in Cursor and you have this repo cloned. It does not install `uv` and does not edit `mcp.json`. Use the Cursor desktop app. A Cloud Agent cannot reach SOLIDWORKS on this PC.
+
+1. Start SOLIDWORKS. Click **File**, then **New**, then **Part**. A part document must be the active document. A default part template must be set under **Tools**, **Options**, **Default Templates**. Dismiss every dialog. Open Windows PowerShell. Paste this and press Enter. Replace the path with the clone folder, the folder that contains `scripts\start-solidworks.cmd`:
+
+```powershell
+cd C:\Users\YourName\Plygon-mcp
+```
+
+Expected: the prompt shows that folder and prints nothing else. Then paste this and press Enter:
+
+```powershell
+.\scripts\start-solidworks.cmd
+```
+
+Leave that window open. Expected line in that window:
+
+```text
+PlygonMCP: listening on 127.0.0.1:9878
+```
+
+The listener attaches to the SOLIDWORKS window you already opened. It does not launch a second session. Closing the listener window does not close SOLIDWORKS.
+
+2. In a second Windows PowerShell window, paste this and press Enter:
+
+```powershell
+Test-NetConnection 127.0.0.1 -Port 9878
+```
+
+Expected: `RemoteAddress` is `127.0.0.1`, `RemotePort` is `9878`, and `TcpTestSucceeded` is `True`. Other lines, such as `InterfaceAlias`, `SourceAddress`, and `PingSucceeded`, may also print. `TcpTestSucceeded : False` means nothing is accepting connections on 9878.
+
+3. In Cursor, open a new **Agent** chat. Do not use Ask mode. Do not use a Cloud Agent. Paste:
+
+```text
+Call get_document_info. Do not create features and do not call any other tool.
+```
+
+Approve the tool call if Cursor asks. Expected: the active document title and document type. The feature tree does not gain a feature.
+
+4. Paste:
+
+```text
+Call create_extruded_box with width 20, depth 20, height 10, plane front, and name PlygonSmokeBox. Do not call any other tool.
+```
+
+Expected: a feature in the tree, and a result whose `name` is `PlygonSmokeBox` (or the name SOLIDWORKS stored), with `width` 20, `depth` 20, and `height` 10. On an MMGS template those numbers are millimeters. The listener does not open a named undo group. Click the SOLIDWORKS window. Click **Edit**, then **Undo**. If the first undo only reverts the rebuild, click **Undo** again until the boss-extrude is gone. Write down how many Undo clicks that took. `get_document_info` did not add an undo step.
+
+5. Paste:
+
+```text
+Call get_viewport_screenshot. Do not change the part and do not call any other tool.
+```
+
+Expected: one PNG in the chat of the fitted part view.
+
+### If it fails, collect this
+
+- The listener window text, including every line that starts with `PlygonMCP`. That window is the listener console. The listener does not write its own log file.
+- The SOLIDWORKS journal. It is the `.swj` file in `%APPDATA%\SOLIDWORKS\`, in the folder whose name includes the SOLIDWORKS year, for example `SOLIDWORKS 2022`. The performance log is in that same folder. Copy the newest `.swj` file.
+- The PowerShell output of `Test-NetConnection 127.0.0.1 -Port 9878`, and the **plygon-solidworks** MCP output (**Customize**, **MCPs**, the server row, **Show Output**).

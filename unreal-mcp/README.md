@@ -465,3 +465,92 @@ PlygonMCP: server stopped
 | Ping works in a local Agent chat and fails in a Cloud Agent | The cloud machine's `127.0.0.1` is not your PC | Use a local Agent chat in the desktop app. |
 | Screenshot tool returns a timeout | No level viewport is open, or the PNG was not written within 20 seconds | Open a level viewport and run the screenshot prompt again. |
 | `PCGComponent is not available` | The PCG plugin is off | Enable it as in section 3, restart the editor, and confirm the listening line. |
+
+## Tools
+
+| Tool | Parameters | What it does |
+|---|---|---|
+| `ping_unreal` | none | Check that the editor listener answers. |
+| `get_addon_info` | none | Listener version, engine version, and capabilities. |
+| `get_level_info` | `limit` (int, default 50) | Current level path, actor count, a limited actor list, and the selection. |
+| `list_actors` | `limit` (int, default 100) | Loaded actors in the current level. |
+| `get_actor_info` | `name` (str) | One actor by label, object name, or path: label, class, path, transform, and components. This call does not change the level. |
+| `select_actors` | `names` (list of str), `mode` (str, default `REPLACE`) | Select actors. `mode` is `REPLACE` or `ADD`. One transaction named `Plygon select actors`. |
+| `spawn_actor` | `kind` (str, default `static_mesh`), `name` (str), `location` (x, y, z), `rotation` (pitch, yaw, roll in degrees), `scale` (x, y, z), `mesh_path` (str) | Spawn an actor. `kind` is `static_mesh`, `cube`, `point_light`, `directional_light`, `spot_light`, `rect_light`, `camera`, or `cine_camera`. `cube` and `static_mesh` both spawn a `StaticMeshActor`. An empty `mesh_path` uses `/Engine/BasicShapes/Cube`. One transaction named `Plygon spawn actor`. |
+| `set_actor_transform` | `name` (str), optional `location`, `rotation`, `scale` | Set location, rotation, or scale. Omitted fields stay unchanged. One transaction named `Plygon transform actor`. |
+| `delete_actor` | `name` (str) | Delete one actor by label, object name, or path. One transaction named `Plygon delete actor`. |
+| `list_assets` | `directory` (str, default `/Game`), `recursive` (bool, default true), `limit` (int, default 100) | List Content Browser paths. `/Game` is the project content root. |
+| `import_asset` | `filename` (str), `destination_path` (str, default `/Game`), `destination_name` (str), `replace_existing` (bool, default false) | Import a file from disk. `filename` is an absolute path on this machine. One transaction named `Plygon import asset`. |
+| `get_viewport_screenshot` | `max_size` (int, default 1000) | Level viewport PNG, `max_size` by `max_size` pixels. The editor writes the file on a later tick. |
+| `execute_python` | `code` (str) | Python in the editor, with `unreal` available. Captured stdout is capped at 256 KiB. One transaction named `Plygon execute_python`. |
+| `list_pcg` | `limit` (int, default 50) | PCG components in the level and the graph asset each one uses. |
+| `set_pcg_parameter` | `name` (str), `value`, `actor` (str, default empty), `value_type` (str, default empty) | Set one graph-instance parameter. `value_type` is `bool`, `int`, `int32`, `int64`, `float`, `double`, `string`, `name`, or `vector`. An empty `value_type` follows the Python type of `value`. An empty `actor` is allowed when the level has one PCG component. One transaction named `Plygon set PCG parameter`. |
+| `generate_pcg` | `actor` (str, default empty), `force` (bool, default true) | Generate one PCG component, or every component in the level when `actor` is empty. One transaction named `Plygon generate PCG`. |
+
+`execute_python` truncates captured stdout at 256 KiB and appends a truncation note when the print is longer.
+
+## Tests
+
+Unreal Editor is not in CI. The tests mock the `unreal` module and a TCP peer.
+
+CI runs these commands with the working directory set to `unreal-mcp`:
+
+```bash
+uv sync --extra dev --locked
+uv run pytest -q
+uv run python scripts/smoke_test.py
+```
+
+From a clone, the same three commands are:
+
+```bash
+cd unreal-mcp
+uv sync --extra dev --locked
+uv run pytest -q
+uv run python scripts/smoke_test.py
+```
+
+`uv run python scripts/smoke_test.py --live` pings a listener that is already running. CI does not pass `--live`.
+
+## Smoke test in the real app
+
+Five steps on Windows 11. This check assumes the listener files are already in the project (or set as a startup script) and **plygon-unreal** is turned on in Cursor. It does not install `uv` and does not edit `mcp.json`. Use the Cursor desktop app. A Cloud Agent cannot reach the editor on this PC.
+
+1. Open the project in Unreal Editor 5.4 or newer. Click **Window**, then **Output Log**. In the filter field, type `PlygonMCP`. Expected line: `PlygonMCP: listening on 127.0.0.1:9879`. Leave the editor open. If the line is missing, quit the editor and open the same project again so `Content\Python\init_unreal.py` runs. If you used **Project Settings** instead of `Content\Python`, the **Startup scripts** entry must be the full path of `init_unreal.py` and **Additional Paths** must be the folder that contains `plygon_unreal_mcp`. Then restart the editor and read the Output Log again.
+2. In Windows PowerShell, paste this and press Enter:
+
+```powershell
+Test-NetConnection 127.0.0.1 -Port 9879
+```
+
+Expected: `RemoteAddress` is `127.0.0.1`, `RemotePort` is `9879`, and `TcpTestSucceeded` is `True`. Other lines, such as `InterfaceAlias`, `SourceAddress`, and `PingSucceeded`, may also print. `TcpTestSucceeded : False` means nothing is accepting connections on 9879.
+
+3. In Cursor, open a new **Agent** chat. Do not use Ask mode. Do not use a Cloud Agent. Paste:
+
+```text
+Call get_level_info. Do not spawn, move, or delete actors, and do not call any other tool.
+```
+
+Approve the tool call if Cursor asks. Expected: the level path, the engine version, and an actor count. Nothing in the level moves.
+
+4. Paste:
+
+```text
+Call spawn_actor with kind cube and name PlygonSmokeCube at location 0, 0, 0. Do not call any other tool.
+```
+
+Expected: an actor labeled `PlygonSmokeCube`. `kind` `cube` spawns a `StaticMeshActor` and assigns `/Engine/BasicShapes/Cube` when `mesh_path` is empty. If that mesh is missing, the actor still exists and the result includes `mesh_warning`. The spawn is one editor transaction named `Plygon spawn actor`. Click the Unreal Editor window. Click **Edit**, then **Undo**. Expected: `PlygonSmokeCube` is gone in that one undo. `get_level_info` did not add a transaction.
+
+5. Keep a level viewport open. Paste:
+
+```text
+Call get_viewport_screenshot. Do not change the level and do not call any other tool.
+```
+
+Expected: one image in the chat. The editor writes the PNG on a later tick. The call can take up to 20 seconds.
+
+### If it fails, collect this
+
+- The Output Log text, including every line that starts with `PlygonMCP`. The listener prints there.
+- The newest `.log` file under the project folder `Saved\Logs`. The project folder is the folder that contains the `.uproject` file.
+- The PowerShell output of `Test-NetConnection 127.0.0.1 -Port 9879`, and the **plygon-unreal** MCP output (**Settings**, **MCP**, or **Customize**, then **MCPs**, the server row, **Show Output**).

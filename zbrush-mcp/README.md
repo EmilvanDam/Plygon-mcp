@@ -555,3 +555,100 @@ These are properties of the ZBrush 2026 Python API, plus the way this experiment
 - ZBrush has no per-tick callback, and `zbrush.commands` must not be called from a background thread. On Windows the listener tries `SetTimer` so the UI thread can drain one request at a time. Maxon does not document or support that call. Treat the timer as experimental. If it fails, **ZScript > Plygon MCP > Serve** runs a loop that calls `zbrush.commands.update()` until **Stop**.
 - `execute_python` runs the string inside ZBrush. `print` output is kept up to 256 KiB. The TCP port is unauthenticated. Do not forward it, and do not bind it on a LAN address.
 - Supported host: full ZBrush 2026.0 or newer on Windows, with Cursor as the MCP client. ZBrushCore, ZBrush 2025 and older, and a demo session (`zbrush_info(1)` equal to 0) are unsupported.
+
+## Smoke test in the real app
+
+Run this on Windows 11 after `plygon_zbrush_mcp.py` is in the `ZBRUSH_PLUGIN_PATH` folder and **plygon-zbrush** is turned on in Cursor. This checklist does not install `uv` and does not edit `mcp.json`. Use the Cursor desktop app. A Cloud Agent cannot reach ZBrush on this PC.
+
+A green MCP row only means `uvx` started. The port check and the `ping_zbrush` result are what show that ZBrush is answering.
+
+1. If ZBrush is open, quit it with **File**, then the item that quits the application. Closing the tool is not enough.
+2. Start ZBrush. Drag a tool onto the canvas, or open a tool you can edit, so a tool is active. If that tool is not a polymesh, click **Tool**, then **Make PolyMesh3D**. Dismiss every note and popup. A modal note blocks the bridge.
+3. Open the console. It is the text area in the tutorial view along the bottom of the ZBrush window. If that area is collapsed, drag it open from the bottom edge.
+
+Expected, timer started (this is the normal Windows result):
+
+```text
+PlygonMCP: listening on 127.0.0.1:9880
+PlygonMCP: experimental Windows timer is draining requests on the ZBrush UI thread. Maxon does not document or support SetTimer.
+```
+
+Expected, timer not installed:
+
+```text
+PlygonMCP: listening on 127.0.0.1:9880
+PlygonMCP: Windows timer was not installed. Open ZScript, open Plygon MCP, and click Serve.
+```
+
+4. If you see the second pair of lines, click **ZScript** in the top menu bar, find the subpalette **Plygon MCP**, and click **Serve**. Expected console line: `PlygonMCP: Serve loop running. Click ZScript > Plygon MCP > Stop to return.` Leave that loop running. ZBrush can show **Not Responding** during the loop. **Stop** ends the fallback loop. It does not apply when the timer line was printed.
+5. Leave ZBrush open. In Windows PowerShell, paste this and press Enter:
+
+```powershell
+Test-NetConnection 127.0.0.1 -Port 9880
+```
+
+Expected: `RemoteAddress` is `127.0.0.1`, `RemotePort` is `9880`, and `TcpTestSucceeded` is `True`. Other lines, such as `InterfaceAlias`, `SourceAddress`, and `PingSucceeded`, may also print. `TcpTestSucceeded : False` means nothing is accepting connections on 9880.
+
+6. In the Cursor desktop app, open a new **Agent** chat. Do not use Ask mode. Do not use a Cloud Agent. Paste one prompt at a time. Approve the tool call if Cursor asks. Each prompt is a chat message, not a PowerShell command and not a line in the ZBrush console.
+
+Ping:
+
+```text
+Call ping_zbrush. Do not change the tool and do not call any other tool.
+```
+
+Expected: JSON with `"pong": true` and a `zbrush_version` of 2026 or higher. `pump` is `timer` when the Windows timer is draining, or `serve_button` when **Serve** is running.
+
+7. Read the session. Paste:
+
+```text
+Call get_zbrush_info. Do not change the tool and do not call any other tool.
+```
+
+Expected: version, edition name, active tool path, subtool count, and `pump`. The tool on the canvas does not change.
+
+8. Read the mesh. Paste:
+
+```text
+Call get_mesh_info. Do not change the tool and do not call any other tool.
+```
+
+Expected: `point_count`, `face_count`, a bounding box, area, and volume. It will not contain vertex positions. Write down `point_count`. If the tool says the active tool is not a polymesh, click **Tool**, then **Make PolyMesh3D**, dismiss any note, and send the same prompt again.
+
+9. Edit. Paste:
+
+```text
+Call subdivide with levels 1. Do not call dynamesh, zremesh, undo, or any other tool.
+```
+
+Expected: `"button": "Tool:Geometry:Divide"` and `"levels": 1`. In the Geometry palette, the subdivision level is one higher than it was. Windows can show **Not Responding** until the press returns. Wait for the tool result before the next prompt.
+
+10. Undo check. ZBrush has no undo group. `undo` sends one shortcut. It does not bundle the earlier read calls and this subdivide into one history step. Paste:
+
+```text
+Call undo. Do not call any other tool.
+```
+
+Expected: `"shortcut": "CTRL+z"`. The subdivision level returns to the value it had before step 9. Then paste:
+
+```text
+Call get_mesh_info. Do not change the tool and do not call any other tool.
+```
+
+Expected: `point_count` equals the number you wrote down in step 8. In ZBrush, press Ctrl+Z once more. That second shortcut must not undo `get_zbrush_info` or `get_mesh_info`, because those calls did not change the tool. If it undoes an edit you made by hand before this checklist, that edit is yours. The bridge reads are not in the undo stack.
+
+11. Screenshot. Leave the document at a size ZBrush can export. Paste:
+
+```text
+Call get_canvas_screenshot. Do not change the tool and do not call any other tool.
+```
+
+Expected: one image in the chat. It is the document canvas from **Document:Export**, not a read of mesh vertices. If the tool says the file is too large, lower **Document:Width** and **Document:Height** in ZBrush and send the same prompt again.
+
+### If it fails, collect this
+
+- The ZBrush console text, including every line that starts with `PlygonMCP`. The listener prints there. It does not write its own log file.
+- On ZBrush 2026.1 or newer, click **Preferences**, **Asset Directory**, **Open Directory**. Copy the `Logs` folder if that folder is there. The directory is under `%APPDATA%\Maxon\` and the last path segment starts with `ZBrush_`.
+- The PowerShell output of `Test-NetConnection 127.0.0.1 -Port 9880`.
+- The Cursor tool error text, and the **plygon-zbrush** MCP output (**Customize**, **MCPs**, the server row, **Show Output**).
+- Whether the console showed the timer line or the Serve line, and whether a note or popup was open.
