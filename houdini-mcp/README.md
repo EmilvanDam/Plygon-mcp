@@ -306,6 +306,57 @@ Get-NetTCPConnection -LocalPort 9877 -State Listen -ErrorAction SilentlyContinue
 
 ---
 
+## Smoke test in the real app
+
+Five steps on Windows 11. This check assumes the Houdini package is already installed and **plygon-houdini** is turned on in Cursor. It does not install `uv` and does not edit `mcp.json`. Use the Cursor desktop app. A Cloud Agent cannot reach Houdini on this PC.
+
+1. Open the Houdini GUI. Open **Windows**, then **Python Shell**. Paste this and press Enter:
+
+```python
+from plygon_houdini_mcp import listener
+listener.start_server(port=9877)
+```
+
+Expected: `PlygonMCP: listening on 127.0.0.1:9877`. Open a Scene Viewer pane. Leave Houdini open. If Python says `No module named 'plygon_houdini_mcp'`, the package is not installed. Stop this check.
+
+2. In Windows PowerShell, paste this and press Enter:
+
+```powershell
+Test-NetConnection 127.0.0.1 -Port 9877
+```
+
+Expected: `RemoteAddress` is `127.0.0.1`, `RemotePort` is `9877`, and `TcpTestSucceeded` is `True`. Other lines, such as `InterfaceAlias`, `SourceAddress`, and `PingSucceeded`, may also print. `TcpTestSucceeded : False` means nothing is accepting connections on 9877.
+
+3. In Cursor, open a new **Agent** chat. Do not use Ask mode. Do not use a Cloud Agent. Paste:
+
+```text
+Call get_scene_info. Do not create or delete nodes, and do not call any other tool.
+```
+
+Approve the tool call if Cursor asks. Expected: the hip path and a node list. The hip does not gain a node.
+
+4. Paste:
+
+```text
+Call create_primitive with shape box and name PlygonSmokeBox. Do not call any other tool.
+```
+
+Expected: `shape` is `box`, and `geo_path` ends with `PlygonSmokeBox` (Houdini may append a digit if that name already exists). A box SOP is under that geo node. The listener does not call `hou.undos.group`, so this create is not one named undo group. Click the Houdini window. Click **Edit**, then **Undo**, and repeat until the `PlygonSmokeBox` geo node is gone. Write down how many undo steps that took. `get_scene_info` must not be one of those steps. Success is that Undo can remove the new geo node.
+
+5. Keep the Scene Viewer pane open. Paste:
+
+```text
+Call get_viewport_screenshot. Do not change the hip and do not call any other tool.
+```
+
+Expected: one image of the Scene Viewer in the chat. The capture uses Houdini's one-frame flipbook. If the tool says no Scene Viewer pane was found, open one and send the same prompt again.
+
+### If it fails, collect this
+
+- The Python Shell text, including every line that starts with `PlygonMCP`. The listener prints there. It does not write its own log file.
+- If Houdini crashed, copy the crash files in the prefs folder. That folder is `Documents\houdini21.0`, or `OneDrive\Documenten\houdini21.0` when that is the prefs folder Houdini is using. File names start with `crash`.
+- The PowerShell output of `Test-NetConnection 127.0.0.1 -Port 9877`, and the **plygon-houdini** MCP output (**Customize**, **MCPs**, the server row, **Show Output**).
+
 ## License
 
 MIT. Fork it, ship it in a studio pipeline, put your name on the fork.

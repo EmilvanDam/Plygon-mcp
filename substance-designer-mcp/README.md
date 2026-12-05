@@ -309,3 +309,80 @@ Expected while the plugin is running: `LocalAddress` is `127.0.0.1` and `LocalPo
 - `execute_python` runs arbitrary Python inside Designer. `print()` output is capped at 256 KiB. Prefer the other tools.
 - The bridge does not publish SBSAR files, and it does not drive the 3D view as a separate renderer. Use the structured tools for packages, graphs, nodes, compute, and bitmap export.
 - A Cloud Agent cannot reach Designer on your PC.
+
+## Smoke test in the real app
+
+Run this on Windows 11 after `plygon_substance_designer_mcp.py` is loaded in Designer and **plygon-substance-designer** is turned on in Cursor. This checklist does not install `uv` and does not edit `mcp.json`. Use the Cursor desktop app. A Cloud Agent cannot reach Designer on this PC.
+
+A green MCP row only means `uvx` started. The port check and the `ping_designer` result are what show that Designer is answering.
+
+1. Start **Adobe Substance 3D Designer**. Wait until the main window is open.
+2. Click **Tools**, then **Plugin Manager**. If `plygon_substance_designer_mcp` is listed and not loaded, load it. If it is not listed, click **Browse**, go to `Documents\PlygonMCP\substance-designer`, click `plygon_substance_designer_mcp.py`, then click **Open**. That calls `initializeSDPlugin()`.
+3. Open the console. Click **Tools**, then **Python Editor**. The plugin prints to the same output as a `print()` in that editor.
+
+Expected line:
+
+```text
+PlygonMCP: listening on 127.0.0.1:9882
+```
+
+4. Open a compositing graph. Click **File**, then **New**. In the dialog, choose **Substance graph**, then click **OK**. Or click **File**, then **Open**, and choose an existing `.sbs` that contains a compositing graph. Leave the main window restored, not minimized. Dismiss every dialog.
+5. Leave Designer open. In Windows PowerShell, paste this and press Enter:
+
+```powershell
+Test-NetConnection 127.0.0.1 -Port 9882
+```
+
+Expected: `RemoteAddress` is `127.0.0.1`, `RemotePort` is `9882`, and `TcpTestSucceeded` is `True`. Other lines, such as `InterfaceAlias`, `SourceAddress`, and `PingSucceeded`, may also print. `TcpTestSucceeded : False` means nothing is accepting connections on 9882.
+
+6. In the Cursor desktop app, open a new **Agent** chat. Do not use Ask mode. Do not use a Cloud Agent. Paste one prompt at a time. Approve the tool call if Cursor asks. Each prompt is a chat message, not a PowerShell command and not a line in the Python Editor.
+
+Ping:
+
+```text
+Call ping_designer. Do not edit any graph and do not call any other tool.
+```
+
+Expected: JSON with `"pong": true` and a Designer version from `getVersion()`, such as `14.1.0` or newer. The version must be 11.2.1 or newer.
+
+7. Read the session. Paste:
+
+```text
+Call get_designer_info, list_packages, and get_graph_info. Do not create nodes and do not call any other tool.
+```
+
+Expected: `get_designer_info` includes `designer_version`, `package_count`, `current_graph`, `"pump": "QTimer"`, and `"port": 9882`. Its `undo` text says edits use `SDHistoryUtils.UndoGroup` and that there is no scripted undo call. `list_packages` lists open packages. `get_graph_info` includes an identifier and `node_count`. Write down `node_count`. If `current_graph` is empty, go back to step 4 and open a graph, then send this prompt again.
+
+8. Edit. Paste:
+
+```text
+Call create_node with definition_id sbs::compositing::uniform, x 0, and y 0. Leave graph_id empty so it uses the current graph. Do not delete the node and do not call any other tool.
+```
+
+Expected: a node `id`, `definition_id` equal to `sbs::compositing::uniform`, and a position. The graph shows a new Uniform Color node. The create is one undo group named `Plygon create node`.
+
+9. Undo-group check. There is no scripted undo tool. Click the Designer window. Click **Edit**, then **Undo**, or press Ctrl+Z.
+
+Expected: the Uniform Color node from step 8 is gone. That one undo removes the group named `Plygon create node`. It does not undo `get_designer_info`, `list_packages`, or `get_graph_info`. Then paste:
+
+```text
+Call get_graph_info. Do not create or delete nodes and do not call any other tool.
+```
+
+Expected: `node_count` equals the number you wrote down in step 7.
+
+10. Screenshot. The main window must be visible, not minimized. Paste:
+
+```text
+Call capture_main_window. Do not change the graph and do not call any other tool.
+```
+
+Expected: one PNG in the chat. It is a Qt grab of the whole main window, including panels. It is not a 2D-view render. A blank image means the window was minimized. Restore Designer and send the same prompt again.
+
+### If it fails, collect this
+
+- The **Tools > Python Editor** output, including every line that starts with `PlygonMCP`. The listener prints there.
+- The log file. Click **Help**, then **Export log**, and keep the file that action writes. On disk, Designer also keeps `log.txt` at `%LOCALAPPDATA%\Adobe\Adobe Substance 3D Designer\log.txt`.
+- The PowerShell output of `Test-NetConnection 127.0.0.1 -Port 9882`.
+- The Cursor tool error text, and the **plygon-substance-designer** MCP output (**Cursor Settings**, **MCP**, or **Customize**, then **MCPs**, the server row, **Show Output**).
+- Whether a dialog was open, and the graph identifier from `get_graph_info`.

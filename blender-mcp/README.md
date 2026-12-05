@@ -301,6 +301,49 @@ Tool results sent back to Cursor may be forwarded to your configured model provi
 
 ---
 
+## Smoke test in the real app
+
+Five steps on Windows 11. This check assumes the add-on is already installed and **plygon-blender** is turned on in Cursor. It does not install `uv` and does not edit `mcp.json`. Use the Cursor desktop app. A Cloud Agent cannot reach Blender on this PC.
+
+1. Open **Blender** (the GUI app, not `blender -b`). If **Quick Setup** is open, click **Continue**. In the 3D Viewport press **N**. Click the **PlygonMCP** tab. Click **Start MCP Server**. The panel must say **Online · port 9876**. Leave Blender open. If the **PlygonMCP** tab is missing, the add-on is not installed. Stop this check.
+2. In Windows PowerShell, paste this and press Enter:
+
+```powershell
+Test-NetConnection 127.0.0.1 -Port 9876
+```
+
+Expected: `RemoteAddress` is `127.0.0.1`, `RemotePort` is `9876`, and `TcpTestSucceeded` is `True`. Other lines, such as `InterfaceAlias`, `SourceAddress`, and `PingSucceeded`, may also print. `TcpTestSucceeded : False` means nothing is accepting connections on 9876.
+
+3. In Cursor, open a new **Agent** chat. Do not use Ask mode. Do not use a Cloud Agent. Paste:
+
+```text
+Call get_scene_info. Do not create, delete, or move objects, and do not call any other tool.
+```
+
+Approve the tool call if Cursor asks. Expected: the scene name and an object list. Nothing in the scene is added or moved.
+
+4. Paste:
+
+```text
+Call create_primitive with shape CUBE and name PlygonSmokeCube. Do not call any other tool.
+```
+
+Expected: the result `name` is `PlygonSmokeCube`, or `PlygonSmokeCube.001` if that name already existed, and that object is in the viewport. The add-on does not open a named undo group. Click the Blender window. Click **Edit**, then **Undo**, and repeat until that object is gone. One Undo is enough when Blender recorded the primitive add as a single step. Write down the count if it takes more than one. `get_scene_info` did not add an undo step.
+
+5. Paste:
+
+```text
+Call get_viewport_screenshot. Do not change the scene and do not call any other tool.
+```
+
+Expected: one image of the 3D Viewport in the chat. If the active workspace has no 3D Viewport, the add-on turns the largest editor into one for the capture and then restores it.
+
+### If it fails, collect this
+
+- The Blender system console. Click **Window**, then **Toggle System Console**. Copy every line that starts with `PlygonMCP`. The listener prints there. It does not write its own log file.
+- If Blender crashed, copy `%TEMP%\blender.crash.txt` when that file exists.
+- The N-panel status line, the PowerShell output of `Test-NetConnection 127.0.0.1 -Port 9876`, and the **plygon-blender** MCP output (**Customize**, **MCPs**, the server row, **Show Output**).
+
 ## License
 
 MIT. Fork it, ship it in a studio pipeline, put your name on the fork.
