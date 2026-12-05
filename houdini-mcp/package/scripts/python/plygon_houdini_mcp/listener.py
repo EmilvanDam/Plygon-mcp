@@ -39,6 +39,22 @@ DEFAULT_PORT = 9877
 MAX_BUFFER_BYTES = 4 * 1024 * 1024
 MAX_PENDING_COMMANDS = 128
 MAX_COMMANDS_PER_TICK = 1
+MAX_AGENT_UNDO_STEPS = 32
+_DIFF_LIMIT = 32
+MUTATING_COMMANDS = frozenset(
+    {
+        "create_node",
+        "delete_node",
+        "set_node_parm",
+        "connect_nodes",
+        "layout_nodes",
+        "cook_node",
+        "execute_code",
+        "execute_hscript",
+        "save_hip",
+        "create_primitive",
+    }
+)
 
 _server = None
 _event_loop_callback_registered = False
@@ -215,6 +231,170 @@ def _report_start_failure(server, exc: BaseException) -> None:
     print(f"PlygonMCP: failed to start: {exc}")
 
 
+def _parse_undo_steps(steps) -> int:
+    try:
+        count = int(steps)
+    except (TypeError, ValueError) as exc:
+        raise ValueError(
+            f"steps must be an integer from 1 to {MAX_AGENT_UNDO_STEPS}"
+        ) from exc
+    if count < 1 or count > MAX_AGENT_UNDO_STEPS:
+        raise ValueError(f"steps must be an integer from 1 to {MAX_AGENT_UNDO_STEPS}")
+    return count
+
+
+def _cap(items):
+    ordered = list(items)
+    if len(ordered) <= _DIFF_LIMIT:
+        return ordered, False
+    return ordered[:_DIFF_LIMIT], True
+
+
+def _diff_maps(before, after):
+    added = []
+    removed = []
+    renamed = []
+    modified = []
+    for ident in after.keys() - before.keys():
+        added.append(after[ident]["name"])
+    for ident in before.keys() - after.keys():
+        removed.append(before[ident]["name"])
+    for ident in before.keys() & after.keys():
+        old = before[ident]
+        new = after[ident]
+        if old["name"] != new["name"]:
+            renamed.append({"from": old["name"], "to": new["name"]})
+        elif old["signature"] != new["signature"]:
+            modified.append(new["name"])
+    added, add_cut = _cap(sorted(added, key=str))
+    removed, rem_cut = _cap(sorted(removed, key=str))
+    renamed, ren_cut = _cap(sorted(renamed, key=lambda item: (str(item["from"]), str(item["to"]))))
+    modified, mod_cut = _cap(sorted(modified, key=str))
+    return {
+        "added": added,
+        "removed": removed,
+        "renamed": renamed,
+        "modified": modified,
+        "truncated": add_cut or rem_cut or ren_cut or mod_cut,
+    }
+
+
+def _node_identity(node):
+    session = getattr(node, "sessionId", None)
+    if callable(session):
+        try:
+            return ("session", int(session()))
+        except (TypeError, ValueError):
+            pass
+    path = node.path() if hasattr(node, "path") and callable(node.path) else id(node)
+    return ("path", path)
+
+
+def _node_type_name(node) -> str:
+    node_type = getattr(node, "type", None)
+    if not callable(node_type):
+        return ""
+    try:
+        typed = node_type()
+    except Exception:
+        return ""
+    name = getattr(typed, "name", None)
+    if callable(name):
+        try:
+            return str(name())
+        except Exception:
+            return ""
+    return str(name or "")
+
+
+def _parm_digest(node):
+    parms = getattr(node, "parms", None)
+    if not callable(parms):
+        return ()
+    try:
+        found = list(parms())
+    except Exception:
+        return ()
+    digest = []
+    for parm in found[:32]:
+        name_fn = getattr(parm, "name", None)
+        try:
+            name = str(name_fn()) if callable(name_fn) else ""
+        except Exception:
+            name = ""
+        eval_fn = getattr(parm, "eval", None)
+        try:
+            value = eval_fn() if callable(eval_fn) else None
+        except Exception:
+            value = None
+        digest.append((name, repr(value)))
+    return tuple(digest)
+
+
+def _iter_nodes():
+    root_fn = getattr(hou, "node", None)
+    if not callable(root_fn):
+        return None
+    try:
+        root = root_fn("/")
+    except Exception:
+        return None
+    if root is None:
+        return None
+    walker = getattr(root, "allSubChildren", None)
+    if callable(walker):
+        try:
+            return list(walker())
+        except Exception:
+            return None
+    nodes = []
+
+    def walk(node):
+        children = getattr(node, "children", None)
+        if not callable(children):
+            return
+        try:
+            kids = list(children())
+        except Exception:
+            return
+        for child in kids:
+            nodes.append(child)
+            walk(child)
+
+    walk(root)
+    return nodes
+
+
+def _snapshot_nodes():
+    nodes = _iter_nodes()
+    if nodes is None:
+        return None
+    mapped = {}
+    for node in nodes:
+        path = node.path() if hasattr(node, "path") and callable(node.path) else ""
+        mapped[_node_identity(node)] = {
+            "name": str(path),
+            "signature": (_node_type_name(node), _parm_digest(node)),
+        }
+    return mapped
+
+
+def _node_diff(before, after):
+    if before is None or after is None:
+        return None
+    changed = _diff_maps(before, after)
+    diff = {
+        "scope": "nodes",
+        "nodes_added": changed["added"],
+        "nodes_removed": changed["removed"],
+        "nodes_renamed": changed["renamed"],
+        "nodes_modified": changed["modified"],
+    }
+    if changed["truncated"]:
+        diff["truncated"] = True
+    return diff
+
+
 class HoudiniMCPServer:
     """Accept JSON commands over TCP and run them on Houdini's main thread."""
 
@@ -228,6 +408,7 @@ class HoudiniMCPServer:
         self.command_queue: queue.Queue = queue.Queue(maxsize=MAX_PENDING_COMMANDS)
         self._clients = set()
         self._clients_lock = threading.Lock()
+        self._agent_undo_steps = 0
 
     def start(self) -> bool:
         global _event_loop_callback_registered
@@ -473,14 +654,109 @@ class HoudiniMCPServer:
             "get_viewport_screenshot": self.get_viewport_screenshot,
             "save_hip": self.save_hip,
             "create_primitive": self.create_primitive,
+            "undo": self.undo,
         }
 
         handler = handlers.get(cmd_type)
         if not handler:
             return {"status": "error", "message": f"Unknown command type: {cmd_type}"}
 
-        result = self._invoke_handler(handler, cmd_type, params)
-        return {"status": "success", "result": result}
+        if cmd_type not in MUTATING_COMMANDS:
+            result = self._invoke_handler(handler, cmd_type, params)
+            return {"status": "success", "result": result}
+        return self._run_mutating(handler, cmd_type, params)
+
+    def _undo_api(self):
+        return getattr(hou, "undos", None)
+
+    def _undo_group(self, label: str):
+        group = getattr(self._undo_api(), "group", None)
+        if not callable(group):
+            raise RuntimeError(
+                "hou.undos.group is not available. Mutating tools need Houdini's undo stack."
+            )
+        return group(label)
+
+    def _undo_labels(self):
+        labels = getattr(self._undo_api(), "undoLabels", None)
+        if not callable(labels):
+            return None
+        try:
+            return list(labels())
+        except Exception:
+            return None
+
+    def _perform_houdini_undo(self) -> None:
+        perform = getattr(self._undo_api(), "performUndo", None)
+        if not callable(perform):
+            raise RuntimeError("hou.undos.performUndo is not available.")
+        perform()
+
+    def _group_landed(self, before, label: str) -> bool:
+        after = self._undo_labels()
+        if after is None or not after or after[0] != label:
+            return False
+        if before is None:
+            return True
+        return list(after) != list(before)
+
+    def _run_mutating(self, handler, cmd_type, params):
+        label = f"Plygon: {cmd_type}"
+        before_scene = _snapshot_nodes()
+        labels_before = self._undo_labels()
+        entered = False
+        try:
+            with self._undo_group(label):
+                entered = True
+                result = self._invoke_handler(handler, cmd_type, params)
+        except Exception as exc:
+            if entered and self._group_landed(labels_before, label):
+                try:
+                    self._perform_houdini_undo()
+                except Exception as undo_exc:
+                    raise RuntimeError(
+                        f"{exc}; rollback with hou.undos.performUndo failed: {undo_exc}"
+                    ) from exc
+            raise
+        response = {"status": "success", "result": result}
+        if self._group_landed(labels_before, label) or self._undo_labels() is None:
+            self._agent_undo_steps += 1
+            response["undo_step"] = label
+        try:
+            diff = _node_diff(before_scene, _snapshot_nodes())
+        except Exception:
+            diff = None
+        if diff is not None:
+            response["scene_diff"] = diff
+        return response
+
+    def undo(self, steps: int = 1):
+        count = _parse_undo_steps(steps)
+        if count > self._agent_undo_steps:
+            raise ValueError(
+                f"This listener has {self._agent_undo_steps} Plygon undo step(s) "
+                f"that have not been undone. Refusing to call hou.undos.performUndo {count} time(s)."
+            )
+        labels_seen = []
+        label_check = "undoLabels" if self._undo_labels() is not None else "unavailable"
+        for _ in range(count):
+            labels = self._undo_labels()
+            if labels is not None and (not labels or not str(labels[0]).startswith("Plygon:")):
+                raise ValueError(
+                    "The next Houdini undo label does not start with 'Plygon:'. "
+                    f"Remaining recorded Plygon steps: {self._agent_undo_steps}. "
+                    "A newer edit in Houdini is still on the stack."
+                )
+            if labels:
+                labels_seen.append(str(labels[0]))
+            self._perform_houdini_undo()
+            self._agent_undo_steps -= 1
+        return {
+            "undone": count,
+            "labels": labels_seen,
+            "label_check": label_check,
+            "remaining_agent_steps": self._agent_undo_steps,
+        }
 
     def _invoke_handler(self, handler, cmd_type, params):
         if cmd_type == "ping":
@@ -524,7 +800,13 @@ class HoudiniMCPServer:
                     "get_viewport_screenshot",
                     "save_hip",
                     "create_primitive",
+                    "undo",
                 ]
+            ),
+            "undo": (
+                "Mutating commands run inside hou.undos.group. The undo command calls "
+                "hou.undos.performUndo. When undoLabels() is available, the next label "
+                "must start with 'Plygon:'."
             ),
         }
 

@@ -31,7 +31,7 @@ except ImportError:
         "plygon_unreal_mcp.listener must run inside the Unreal Editor (unreal module required)."
     )
 
-__version__ = "0.2.4"
+__version__ = "0.2.5"
 ADDON_PROTOCOL_VERSION = 1
 DEFAULT_HOST = "127.0.0.1"
 DEFAULT_PORT = 9879
@@ -39,6 +39,20 @@ MAX_BUFFER_BYTES = 4 * 1024 * 1024
 MAX_EXECUTE_STDOUT_BYTES = 256 * 1024
 MAX_PENDING_COMMANDS = 128
 MAX_COMMANDS_PER_TICK = 1
+MAX_AGENT_UNDO_STEPS = 32
+_DIFF_LIMIT = 32
+MUTATING_COMMANDS = frozenset(
+    {
+        "select_actors",
+        "spawn_actor",
+        "set_actor_transform",
+        "delete_actor",
+        "import_asset",
+        "execute_python",
+        "set_pcg_parameter",
+        "generate_pcg",
+    }
+)
 SCREENSHOT_TIMEOUT_SECONDS = 20.0
 MINIMUM_ENGINE = (5, 4)
 # Engine content path used when a static mesh spawn does not name a mesh.
@@ -316,6 +330,59 @@ def _ready_png(filepath: str, directory: str, known) -> str:
     return fresh[-1]
 
 
+def _parse_undo_steps(steps) -> int:
+    try:
+        count = int(steps)
+    except (TypeError, ValueError) as exc:
+        raise ValueError(
+            f"steps must be an integer from 1 to {MAX_AGENT_UNDO_STEPS}"
+        ) from exc
+    if count < 1 or count > MAX_AGENT_UNDO_STEPS:
+        raise ValueError(f"steps must be an integer from 1 to {MAX_AGENT_UNDO_STEPS}")
+    return count
+
+
+def _cap(items):
+    ordered = list(items)
+    if len(ordered) <= _DIFF_LIMIT:
+        return ordered, False
+    return ordered[:_DIFF_LIMIT], True
+
+
+def _diff_maps(before, after):
+    added = []
+    removed = []
+    renamed = []
+    modified = []
+    if before is None or after is None:
+        return None
+    for ident in after.keys() - before.keys():
+        added.append(after[ident]["name"])
+    for ident in before.keys() - after.keys():
+        removed.append(before[ident]["name"])
+    for ident in before.keys() & after.keys():
+        old = before[ident]
+        new = after[ident]
+        if old["name"] != new["name"]:
+            renamed.append({"from": old["name"], "to": new["name"]})
+        elif old["signature"] != new["signature"]:
+            modified.append(new["name"])
+    added, add_cut = _cap(sorted(added, key=str))
+    removed, rem_cut = _cap(sorted(removed, key=str))
+    renamed, ren_cut = _cap(sorted(renamed, key=lambda item: (str(item["from"]), str(item["to"]))))
+    modified, mod_cut = _cap(sorted(modified, key=str))
+    diff = {
+        "scope": "level_actors",
+        "actors_added": added,
+        "actors_removed": removed,
+        "actors_renamed": renamed,
+        "actors_modified": modified,
+    }
+    if add_cut or rem_cut or ren_cut or mod_cut:
+        diff["truncated"] = True
+    return diff
+
+
 class UnrealMCPServer:
     """Accept JSON commands over TCP and run them on the editor game thread."""
 
@@ -334,6 +401,8 @@ class UnrealMCPServer:
         self._shutdown_handle = None
         self._screenshot_wait = None
         self._deferred_client = None
+        self._agent_undo_steps = 0
+        self._tx_opened = 0
 
     def start(self) -> bool:
         self._stop_entered = False
@@ -668,16 +737,43 @@ class UnrealMCPServer:
             "list_pcg": self.list_pcg,
             "set_pcg_parameter": self.set_pcg_parameter,
             "generate_pcg": self.generate_pcg,
+            "undo": self.undo,
         }
 
         handler = handlers.get(cmd_type)
         if not handler:
             return {"status": "error", "message": f"Unknown command type: {cmd_type}"}
 
-        result = self._invoke_handler(handler, cmd_type, params)
+        if cmd_type not in MUTATING_COMMANDS:
+            result = self._invoke_handler(handler, cmd_type, params)
+            if result is _DEFERRED:
+                return _DEFERRED
+            return {"status": "success", "result": result}
+
+        before = self._actor_snapshot()
+        opened = self._tx_opened
+        try:
+            result = self._invoke_handler(handler, cmd_type, params)
+        except Exception as exc:
+            if self._tx_opened > opened:
+                try:
+                    self._perform_editor_undo()
+                except Exception as undo_exc:
+                    raise RuntimeError(f"{exc}; editor undo rollback failed: {undo_exc}") from exc
+            raise
         if result is _DEFERRED:
             return _DEFERRED
-        return {"status": "success", "result": result}
+        response = {"status": "success", "result": result}
+        if self._tx_opened > opened:
+            self._agent_undo_steps += 1
+            response["undo_step"] = f"Plygon: {cmd_type}"
+            try:
+                diff = _diff_maps(before, self._actor_snapshot())
+            except Exception:
+                diff = None
+            if diff is not None:
+                response["scene_diff"] = diff
+        return response
 
     def _invoke_handler(self, handler, cmd_type, params):
         if cmd_type == "ping":
@@ -791,7 +887,71 @@ class UnrealMCPServer:
         ctor = getattr(unreal, "ScopedEditorTransaction", None)
         if ctor is None:
             raise RuntimeError("unreal.ScopedEditorTransaction is not available in this editor.")
-        return ctor(description)
+        transaction = ctor(description)
+        self._tx_opened += 1
+        return transaction
+
+    def _actor_snapshot(self):
+        try:
+            actors = self._all_actors()
+        except Exception:
+            return None
+        mapped = {}
+        for actor in actors:
+            path = ""
+            if hasattr(actor, "get_path_name"):
+                try:
+                    path = str(actor.get_path_name() or "")
+                except Exception:
+                    path = ""
+            if not path:
+                path = f"py:{id(actor)}"
+            summary = self._actor_summary(actor)
+            mapped[path] = {
+                "name": summary["label"] or summary["name"] or path,
+                "signature": (
+                    summary["class"],
+                    tuple(summary["location"]),
+                    tuple(summary["rotation"]),
+                    tuple(summary["scale"]),
+                ),
+            }
+        return mapped
+
+    def _perform_editor_undo(self) -> str:
+        library = getattr(unreal, "EditorLevelLibrary", None)
+        direct = getattr(library, "editor_undo", None)
+        if callable(direct):
+            direct()
+            return "EditorLevelLibrary.editor_undo"
+        system = getattr(unreal, "SystemLibrary", None)
+        console = getattr(system, "execute_console_command", None)
+        if callable(console):
+            console(self._editor_world(), "TRANSACTION UNDO")
+            return "TRANSACTION UNDO"
+        raise RuntimeError(
+            "This editor records each mutating tool in ScopedEditorTransaction. "
+            "EditorLevelLibrary.editor_undo and SystemLibrary.execute_console_command "
+            "are both missing, so undo_last cannot run. Use Edit > Undo in the editor."
+        )
+
+    def undo(self, steps: int = 1):
+        count = _parse_undo_steps(steps)
+        if count > self._agent_undo_steps:
+            raise ValueError(
+                f"This listener has {self._agent_undo_steps} editor transaction(s) "
+                f"that have not been undone. Refusing to undo {count} time(s). "
+                "The editor undo stack is global, so this limit avoids walking edits made outside the bridge."
+            )
+        api = ""
+        for _ in range(count):
+            api = self._perform_editor_undo()
+            self._agent_undo_steps -= 1
+        return {
+            "undone": count,
+            "api": api,
+            "remaining_agent_steps": self._agent_undo_steps,
+        }
 
     def get_addon_info(self):
         version = self._engine_version()
@@ -822,7 +982,14 @@ class UnrealMCPServer:
                     "list_pcg",
                     "set_pcg_parameter",
                     "generate_pcg",
+                    "undo",
                 ]
+            ),
+            "undo": (
+                "Mutating commands already open one ScopedEditorTransaction. "
+                "The undo command calls EditorLevelLibrary.editor_undo when that method "
+                "exists, and otherwise runs TRANSACTION UNDO. The published Unreal 5.4 "
+                "EditorLevelLibrary page does not list editor_undo."
             ),
         }
 

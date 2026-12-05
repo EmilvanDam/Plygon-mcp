@@ -158,9 +158,9 @@ def test_package_version_matches_pyproject():
     pyproject = (root / "pyproject.toml").read_text(encoding="utf-8")
     match = re.search(r'^version = "([^"]+)"', pyproject, re.MULTILINE)
     assert match
-    assert plygon_substance_painter_mcp.__version__ == match.group(1) == "0.2.4"
+    assert plygon_substance_painter_mcp.__version__ == match.group(1) == "0.2.5"
     listener = (root / "listener" / "plygon_substance_painter_mcp.py").read_text(encoding="utf-8")
-    assert '__version__ = "0.2.4"' in listener
+    assert '__version__ = "0.2.5"' in listener
 
 
 def test_blender_addon_version_stays_1_1_0():

@@ -10,6 +10,36 @@ ZBrushCore is unsupported. ZBrush 2025 and older are unsupported. The listener r
 
 The `@v0.2.4` download and the `@v0.2.4` pin in `mcp.json` work after the `v0.2.4` tag exists on GitHub. This guide uses that tag.
 
+## Read-only mode and undo
+
+The MCP server can refuse edits. Set `PLYGON_READ_ONLY` to `1`, or pass `--read-only` after `plygon-zbrush-mcp` in `args`. `ping_zbrush`, `get_zbrush_info`, `list_subtools`, `get_mesh_info`, `get_value`, and `get_canvas_screenshot` still run when ZBrush is listening. `select_subtool`, `set_transform`, `press_button`, `set_value`, `dynamesh`, `zremesh`, `subdivide`, `import_mesh`, `export_mesh`, `undo`, and `execute_python` return an error that names the tool and says read-only mode is on. Restart the MCP server without that variable and without `--read-only` to allow edits.
+
+```json
+{
+  "mcpServers": {
+    "plygon-zbrush": {
+      "command": "uvx",
+      "args": [
+        "--from",
+        "git+https://github.com/Plygonality/Plygon-mcp.git#subdirectory=zbrush-mcp",
+        "plygon-zbrush-mcp"
+      ],
+      "env": {
+        "ZBRUSH_HOST": "127.0.0.1",
+        "ZBRUSH_PORT": "9880",
+        "PLYGON_READ_ONLY": "1"
+      }
+    }
+  }
+}
+```
+
+On Windows, keep the `cmd` and `uvx.exe` command from the install section and add `PLYGON_READ_ONLY` to that server's `env` object.
+
+This bridge has read-only mode and no transaction log. The existing `undo` tool sends one Ctrl+Z on Windows or Cmd+Z on macOS through `zbrush.commands.press_key`. It does not group earlier bridge calls into one step. Maxon's API has no separate undo function that records each tool call. Read-only mode blocks that shortcut along with the other write tools. Exported files stay on disk.
+
+This read-only switch follows the design of [EL4CTEO/rust-blender-mcp](https://github.com/EL4CTEO/rust-blender-mcp). No code from that project is included.
+
 ## 1. What you need
 
 - Windows 11.

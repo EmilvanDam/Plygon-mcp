@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import functools
 import json
 import logging
 import os
@@ -14,6 +15,7 @@ from typing import Any, AsyncIterator, Dict, List, Optional
 
 from mcp.server.fastmcp import FastMCP, Image
 
+from .access import ReadOnlyError, consume_read_only_arg, read_only_enabled
 from .connection import get_blender_connection, reset_connection
 
 logging.basicConfig(
@@ -27,9 +29,10 @@ logger = logging.getLogger("PlygonBlenderMCP")
 @asynccontextmanager
 async def server_lifespan(server: FastMCP) -> AsyncIterator[Dict[str, Any]]:
     logger.info(
-        "Plygon Blender MCP starting (BLENDER_HOST=%s BLENDER_PORT=%s)",
+        "Plygon Blender MCP starting (BLENDER_HOST=%s BLENDER_PORT=%s read_only=%s)",
         os.getenv("BLENDER_HOST", "127.0.0.1"),
         os.getenv("BLENDER_PORT", "9876"),
+        read_only_enabled(),
     )
     try:
         yield {}
@@ -46,7 +49,9 @@ mcp = FastMCP(
         "Prefer structured tools (create_primitive, set_material, set_object_transform) "
         "for simple edits. Use execute_blender_code for anything more complex, in small "
         "steps. After meaningful changes, call get_scene_info and/or get_viewport_screenshot "
-        "to verify results. Always save the user's .blend before destructive operations."
+        "to verify results. Always save the user's .blend before destructive operations. "
+        "Read-only mode (PLYGON_READ_ONLY=1 or --read-only) blocks every write tool, "
+        "including execute_blender_code. undo_last reverts recent Plygon undo steps."
     ),
 )
 
@@ -55,21 +60,72 @@ def _json(result: Any) -> str:
     return json.dumps(result, indent=2, default=str)
 
 
-@mcp.tool()
+# Explicit read/write classification for every MCP tool. A test fails when a
+# new tool is missing from this map. "write" includes scene edits, file writes,
+# and arbitrary code execution.
+TOOL_ACCESS: Dict[str, str] = {
+    "ping_blender": "read",
+    "get_addon_info": "read",
+    "get_scene_info": "read",
+    "list_objects": "read",
+    "get_object_info": "read",
+    "get_viewport_screenshot": "read",
+    "execute_blender_code": "write",
+    "create_primitive": "write",
+    "delete_object": "write",
+    "set_object_transform": "write",
+    "set_material": "write",
+    "select_objects": "write",
+    "export_scene": "write",
+    "undo_last": "write",
+}
+
+
+def require_write(tool_name: str) -> None:
+    kind = TOOL_ACCESS.get(tool_name)
+    if kind not in ("read", "write"):
+        raise RuntimeError(
+            f"{tool_name} has no read/write classification. Add it to TOOL_ACCESS."
+        )
+    if kind == "write" and read_only_enabled():
+        raise ReadOnlyError(
+            f"{tool_name} is blocked. This MCP server is in read-only mode "
+            "(PLYGON_READ_ONLY=1 or --read-only). "
+            "Inspect, list, and screenshot tools still run. "
+            "Code execution and other scene or file changes are blocked. "
+            "Restart the MCP server without that variable and without --read-only to allow edits."
+        )
+
+
+def guarded_tool():
+    """Register a FastMCP tool that checks TOOL_ACCESS before the body runs."""
+
+    def decorate(fn):
+        @functools.wraps(fn)
+        def wrapped(*args, **kwargs):
+            require_write(fn.__name__)
+            return fn(*args, **kwargs)
+
+        return mcp.tool()(wrapped)
+
+    return decorate
+
+
+@guarded_tool()
 def ping_blender() -> str:
     """Check that the Blender addon TCP server is reachable and responding."""
     blender = get_blender_connection()
     return _json(blender.send_command("ping"))
 
 
-@mcp.tool()
+@guarded_tool()
 def get_addon_info() -> str:
     """Return addon version, Blender version, and supported command capabilities."""
     blender = get_blender_connection()
     return _json(blender.send_command("get_addon_info"))
 
 
-@mcp.tool()
+@guarded_tool()
 def get_scene_info(limit: int = 50) -> str:
     """Get structured information about the current Blender scene.
 
@@ -80,21 +136,21 @@ def get_scene_info(limit: int = 50) -> str:
     return _json(blender.send_command("get_scene_info", {"limit": limit}))
 
 
-@mcp.tool()
+@guarded_tool()
 def list_objects(object_type: str = "") -> str:
     """List objects in the scene. Optionally filter by type (MESH, LIGHT, CAMERA, …)."""
     blender = get_blender_connection()
     return _json(blender.send_command("list_objects", {"object_type": object_type}))
 
 
-@mcp.tool()
+@guarded_tool()
 def get_object_info(object_name: str) -> str:
     """Get detailed info for one object: transform, materials, mesh stats, etc."""
     blender = get_blender_connection()
     return _json(blender.send_command("get_object_info", {"name": object_name}))
 
 
-@mcp.tool()
+@guarded_tool()
 def get_viewport_screenshot(max_size: int = 1000) -> Image:
     """Capture the current 3D viewport and return it as an image for visual review.
 
@@ -129,7 +185,7 @@ def get_viewport_screenshot(max_size: int = 1000) -> Image:
             pass
 
 
-@mcp.tool()
+@guarded_tool()
 def execute_blender_code(code: str) -> str:
     """Execute Python code inside Blender with `bpy` and `mathutils` available.
 
@@ -143,7 +199,7 @@ def execute_blender_code(code: str) -> str:
     return _json(result)
 
 
-@mcp.tool()
+@guarded_tool()
 def create_primitive(
     shape: str = "CUBE",
     name: str = "",
@@ -172,14 +228,14 @@ def create_primitive(
     return _json(blender.send_command("create_primitive", params))
 
 
-@mcp.tool()
+@guarded_tool()
 def delete_object(object_name: str) -> str:
     """Delete an object by name."""
     blender = get_blender_connection()
     return _json(blender.send_command("delete_object", {"name": object_name}))
 
 
-@mcp.tool()
+@guarded_tool()
 def set_object_transform(
     object_name: str,
     location: Optional[List[float]] = None,
@@ -198,7 +254,7 @@ def set_object_transform(
     return _json(blender.send_command("set_object_transform", params))
 
 
-@mcp.tool()
+@guarded_tool()
 def set_material(
     object_name: str,
     material_name: str = "",
@@ -220,18 +276,36 @@ def set_material(
     return _json(blender.send_command("set_material", params))
 
 
-@mcp.tool()
+@guarded_tool()
 def select_objects(names: List[str], mode: str = "REPLACE") -> str:
     """Select objects by name. mode: REPLACE (default) or ADD."""
     blender = get_blender_connection()
     return _json(blender.send_command("select_objects", {"names": names, "mode": mode}))
 
 
-@mcp.tool()
+@guarded_tool()
 def export_scene(filepath: str, format: str = "GLB") -> str:
     """Export the scene. format: GLB, GLTF, FBX, OBJ, or BLEND."""
     blender = get_blender_connection()
     return _json(blender.send_command("export_scene", {"filepath": filepath, "format": format}))
+
+
+@guarded_tool()
+def undo_last(steps: int = 1) -> str:
+    """Undo the last N Plygon steps in Blender.
+
+    Each mutating tool pushes one named step with bpy.ops.ed.undo_push before
+    the change. This calls bpy.ops.ed.undo once per step. It stops at the number
+    of steps this listener pushed and has not yet undone.
+
+    Blender's undo stack is global. A user edit made after an agent edit is the
+    newest step, so the first call reverts that user edit. Mesh operators also
+    record their own undo step after the named Plygon step. One call reverts
+    the newest step, which is usually that operator step. Exported files stay
+    on disk.
+    """
+    blender = get_blender_connection()
+    return _json(blender.send_command("undo", {"steps": steps}))
 
 
 @mcp.prompt()
@@ -250,6 +324,7 @@ def blender_agent_strategy() -> str:
 
 def main() -> None:
     """Entry point used by Cursor / `uv run` / console script."""
+    consume_read_only_arg()
     try:
         interactive = sys.stdin.isatty()
     except (AttributeError, OSError):

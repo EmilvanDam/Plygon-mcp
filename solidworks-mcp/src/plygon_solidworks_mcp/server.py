@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import functools
 import json
 import logging
 import os
@@ -13,6 +14,7 @@ from typing import Any, AsyncIterator, Dict, Optional
 
 from mcp.server.fastmcp import FastMCP, Image
 
+from .access import ReadOnlyError, consume_read_only_arg, read_only_enabled
 from .connection import get_solidworks_connection, reset_connection
 
 logging.basicConfig(
@@ -26,9 +28,10 @@ logger = logging.getLogger("PlygonSolidWorksMCP")
 @asynccontextmanager
 async def server_lifespan(server: FastMCP) -> AsyncIterator[Dict[str, Any]]:
     logger.info(
-        "Plygon SOLIDWORKS MCP starting (SOLIDWORKS_HOST=%s SOLIDWORKS_PORT=%s)",
+        "Plygon SOLIDWORKS MCP starting (SOLIDWORKS_HOST=%s SOLIDWORKS_PORT=%s read_only=%s)",
         os.getenv("SOLIDWORKS_HOST", "127.0.0.1"),
         os.getenv("SOLIDWORKS_PORT", "9878"),
+        read_only_enabled(),
     )
     try:
         yield {}
@@ -49,7 +52,7 @@ mcp = FastMCP(
         "(millimetres on an MMGS template), not meters. "
         "A box is a center rectangle on the named plane extruded along that plane's normal. "
         "After meaningful changes, call get_document_info and/or get_viewport_screenshot. "
-        "Save the user's file before destructive operations."
+        "Save the user's file before destructive operations. Read-only mode (PLYGON_READ_ONLY=1 or --read-only) blocks every write tool, including execute_solidworks_code. This bridge has no scripted undo tool."
     ),
 )
 
@@ -58,21 +61,71 @@ def _json(result: Any) -> str:
     return json.dumps(result, indent=2, default=str)
 
 
-@mcp.tool()
+# Explicit read/write classification for every MCP tool. A test fails when a
+# new tool is missing from this map. "write" includes scene edits, file writes,
+# and arbitrary code execution.
+TOOL_ACCESS: Dict[str, str] = {
+    "ping_solidworks": "read",
+    "get_addon_info": "read",
+    "get_document_info": "read",
+    "list_features": "read",
+    "get_mass_properties": "read",
+    "get_custom_properties": "read",
+    "get_viewport_screenshot": "read",
+    "set_custom_property": "write",
+    "new_document": "write",
+    "create_extruded_box": "write",
+    "rebuild": "write",
+    "save_document": "write",
+    "export_document": "write",
+    "execute_solidworks_code": "write",
+}
+
+def require_write(tool_name: str) -> None:
+    kind = TOOL_ACCESS.get(tool_name)
+    if kind not in ("read", "write"):
+        raise RuntimeError(
+            f"{tool_name} has no read/write classification. Add it to TOOL_ACCESS."
+        )
+    if kind == "write" and read_only_enabled():
+        raise ReadOnlyError(
+            f"{tool_name} is blocked. This MCP server is in read-only mode "
+            "(PLYGON_READ_ONLY=1 or --read-only). "
+            "Inspect, list, and screenshot tools still run. "
+            "Code execution and other scene or file changes are blocked. "
+            "Restart the MCP server without that variable and without --read-only to allow edits."
+        )
+
+
+def guarded_tool():
+    """Register a FastMCP tool that checks TOOL_ACCESS before the body runs."""
+
+    def decorate(fn):
+        @functools.wraps(fn)
+        def wrapped(*args, **kwargs):
+            require_write(fn.__name__)
+            return fn(*args, **kwargs)
+
+        return mcp.tool()(wrapped)
+
+    return decorate
+
+
+@guarded_tool()
 def ping_solidworks() -> str:
     """Check that the SOLIDWORKS listener TCP server is reachable and responding."""
     solidworks = get_solidworks_connection()
     return _json(solidworks.send_command("ping"))
 
 
-@mcp.tool()
+@guarded_tool()
 def get_addon_info() -> str:
     """Return listener version, SOLIDWORKS revision, and supported command capabilities."""
     solidworks = get_solidworks_connection()
     return _json(solidworks.send_command("get_addon_info"))
 
 
-@mcp.tool()
+@guarded_tool()
 def get_document_info(limit: int = 50) -> str:
     """Get the active document: type, path, length unit, and the first features.
 
@@ -82,28 +135,28 @@ def get_document_info(limit: int = 50) -> str:
     return _json(solidworks.send_command("get_document_info", {"limit": limit}))
 
 
-@mcp.tool()
+@guarded_tool()
 def list_features(limit: int = 50) -> str:
     """List features in the active document, oldest first, up to `limit`."""
     solidworks = get_solidworks_connection()
     return _json(solidworks.send_command("list_features", {"limit": limit}))
 
 
-@mcp.tool()
+@guarded_tool()
 def get_mass_properties() -> str:
     """Read mass (kg), volume (m³), surface area (m²), and center of mass (m)."""
     solidworks = get_solidworks_connection()
     return _json(solidworks.send_command("get_mass_properties"))
 
 
-@mcp.tool()
+@guarded_tool()
 def get_custom_properties() -> str:
     """Read custom properties on the active document (configuration '' )."""
     solidworks = get_solidworks_connection()
     return _json(solidworks.send_command("get_custom_properties"))
 
 
-@mcp.tool()
+@guarded_tool()
 def set_custom_property(name: str, value: str) -> str:
     """Set one document custom property. Overwrites an existing text property."""
     solidworks = get_solidworks_connection()
@@ -112,7 +165,7 @@ def set_custom_property(name: str, value: str) -> str:
     )
 
 
-@mcp.tool()
+@guarded_tool()
 def new_document(kind: str = "part") -> str:
     """Open a new SOLIDWORKS document from the default template.
 
@@ -122,7 +175,7 @@ def new_document(kind: str = "part") -> str:
     return _json(solidworks.send_command("new_document", {"kind": kind}))
 
 
-@mcp.tool()
+@guarded_tool()
 def create_extruded_box(
     width: float,
     depth: float,
@@ -153,14 +206,14 @@ def create_extruded_box(
     )
 
 
-@mcp.tool()
+@guarded_tool()
 def rebuild() -> str:
     """Rebuild the active document."""
     solidworks = get_solidworks_connection()
     return _json(solidworks.send_command("rebuild"))
 
 
-@mcp.tool()
+@guarded_tool()
 def save_document(filepath: str = "") -> str:
     """Save the active document. Pass filepath to save a copy; omit to save in place."""
     solidworks = get_solidworks_connection()
@@ -170,7 +223,7 @@ def save_document(filepath: str = "") -> str:
     return _json(solidworks.send_command("save_document", params))
 
 
-@mcp.tool()
+@guarded_tool()
 def export_document(filepath: str) -> str:
     """Export the active document. The extension picks the format.
 
@@ -180,7 +233,7 @@ def export_document(filepath: str) -> str:
     return _json(solidworks.send_command("export_document", {"filepath": filepath}))
 
 
-@mcp.tool()
+@guarded_tool()
 def get_viewport_screenshot(max_size: int = 1000) -> Image:
     """Capture the current SOLIDWORKS view and return it as a PNG.
 
@@ -213,7 +266,7 @@ def get_viewport_screenshot(max_size: int = 1000) -> Image:
             pass
 
 
-@mcp.tool()
+@guarded_tool()
 def execute_solidworks_code(code: str) -> str:
     """Run Python in the listener process with `sw` and `model` in scope.
 
@@ -244,6 +297,7 @@ def solidworks_agent_strategy() -> str:
 
 def main() -> None:
     """Entry point used by Cursor / `uv run` / console script."""
+    consume_read_only_arg()
     try:
         interactive = sys.stdin.isatty()
     except (AttributeError, OSError):

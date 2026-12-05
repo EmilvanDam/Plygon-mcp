@@ -8,6 +8,36 @@ This guide is for Windows 11 and Cursor. Designer 11.2.1 or newer is the version
 
 The `@v0.2.4` download and the `@v0.2.4` pin in `mcp.json` work after the `v0.2.4` tag exists on GitHub. This guide uses that tag. v0.2.3 and earlier have no Designer bridge.
 
+## Read-only mode and undo
+
+The MCP server can refuse edits. Set `PLYGON_READ_ONLY` to `1`, or pass `--read-only` after `plygon-substance-designer-mcp` in `args`. `ping_designer`, `get_designer_info`, `list_packages`, `get_graph_info`, `list_nodes`, and `capture_main_window` still run when Designer is listening. `open_package`, `save_package`, `create_node`, `set_node_input`, `connect_nodes`, `delete_node`, `compute_graph`, `export_graph_outputs`, and `execute_python` return an error that names the tool and says read-only mode is on. Restart the MCP server without that variable and without `--read-only` to allow edits.
+
+```json
+{
+  "mcpServers": {
+    "plygon-substance-designer": {
+      "command": "uvx",
+      "args": [
+        "--from",
+        "git+https://github.com/Plygonality/Plygon-mcp.git#subdirectory=substance-designer-mcp",
+        "plygon-substance-designer-mcp"
+      ],
+      "env": {
+        "SUBSTANCE_DESIGNER_HOST": "127.0.0.1",
+        "SUBSTANCE_DESIGNER_PORT": "9882",
+        "PLYGON_READ_ONLY": "1"
+      }
+    }
+  }
+}
+```
+
+On Windows, keep the `cmd` and `uvx.exe` command from the install section and add `PLYGON_READ_ONLY` to that server's `env` object.
+
+Graph edits stay one `SDHistoryUtils.UndoGroup`. The public undo page shows that class and does not show a scripted undo call, so this server has no `undo_last` tool. Undo the named group with Edit > Undo. Saved and exported files stay on disk.
+
+This read-only switch follows the design of [EL4CTEO/rust-blender-mcp](https://github.com/EL4CTEO/rust-blender-mcp). No code from that project is included.
+
 ## 1. What you need
 
 - Windows 11.

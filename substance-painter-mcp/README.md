@@ -8,6 +8,36 @@ This guide is for Windows 11 and Cursor. Painter 10.1 or newer is the version th
 
 The `@v0.2.4` download and the `@v0.2.4` pin in `mcp.json` work after the `v0.2.4` tag exists on GitHub. This guide uses that tag. v0.2.3 and earlier have no Painter bridge.
 
+## Read-only mode and undo
+
+The MCP server can refuse edits. Set `PLYGON_READ_ONLY` to `1`, or pass `--read-only` after `plygon-substance-painter-mcp` in `args`. `ping_painter`, `get_painter_info`, `get_project_info`, `list_texture_sets`, `list_layers`, `get_camera`, `list_events`, and `capture_main_window` still run when Painter is listening. `open_project`, `save_project`, `insert_fill_layer`, `set_layer_blending`, `delete_layer`, `export_textures`, `start_bake`, `import_resource`, `set_camera`, and `execute_python` return an error that names the tool and says read-only mode is on. Restart the MCP server without that variable and without `--read-only` to allow edits.
+
+```json
+{
+  "mcpServers": {
+    "plygon-substance-painter": {
+      "command": "uvx",
+      "args": [
+        "--from",
+        "git+https://github.com/Plygonality/Plygon-mcp.git#subdirectory=substance-painter-mcp",
+        "plygon-substance-painter-mcp"
+      ],
+      "env": {
+        "SUBSTANCE_PAINTER_HOST": "127.0.0.1",
+        "SUBSTANCE_PAINTER_PORT": "9881",
+        "PLYGON_READ_ONLY": "1"
+      }
+    }
+  }
+}
+```
+
+On Windows, keep the `cmd` and `uvx.exe` command from the install section and add `PLYGON_READ_ONLY` to that server's `env` object.
+
+Layer edits stay one `substance_painter.layerstack.ScopedModification` group. Painter's public API does not document a scripted undo call, so this server has no `undo_last` tool. Undo that group in the Painter history. Saved and exported files stay on disk.
+
+This read-only switch follows the design of [EL4CTEO/rust-blender-mcp](https://github.com/EL4CTEO/rust-blender-mcp). No code from that project is included.
+
 ## 1. What you need
 
 - Windows 11.

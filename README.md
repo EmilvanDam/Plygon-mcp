@@ -39,6 +39,40 @@ Local, no-telemetry fork of the [ahujasid/blender-mcp](https://github.com/ahujas
 | [Substance 3D Painter MCP](substance-painter-mcp/) (experimental) | `127.0.0.1:9881` | [`substance-painter-mcp/README.md`](substance-painter-mcp/README.md) |
 | [Substance 3D Designer MCP](substance-designer-mcp/) (experimental) | `127.0.0.1:9882` | [`substance-designer-mcp/README.md`](substance-designer-mcp/README.md) |
 
+## Read-only mode and undo
+
+Every MCP server can refuse edits. Set `PLYGON_READ_ONLY` to `1` in that server's `env`, or add `--read-only` after the console script name in `args`. Inspect, list, and screenshot tools still run when the app is listening. Write tools, including code execution, return an error that names the blocked tool. Restart the MCP server without the variable and without the flag to allow edits.
+
+```json
+{
+  "mcpServers": {
+    "plygon-blender": {
+      "command": "uvx",
+      "args": [
+        "--from",
+        "git+https://github.com/Plygonality/Plygon-mcp.git#subdirectory=blender-mcp",
+        "plygon-blender-mcp"
+      ],
+      "env": {
+        "BLENDER_HOST": "127.0.0.1",
+        "BLENDER_PORT": "9876",
+        "PLYGON_READ_ONLY": "1"
+      }
+    }
+  }
+}
+```
+
+On Windows, keep the `cmd` and `uvx.exe` command from the install section and add `PLYGON_READ_ONLY` to that server's `env` object. The same variable works on Houdini, SOLIDWORKS, Unreal, ZBrush, Painter, and Designer.
+
+`undo_last` is on Blender, Houdini, and Unreal. Blender pushes one named step with `bpy.ops.ed.undo_push` and can return a short scene diff. Houdini groups the edit with `hou.undos.group` and undoes it with `hou.undos.performUndo` when the next undo label starts with `Plygon:`. Unreal already wraps edits in `ScopedEditorTransaction`. `undo_last` calls `EditorLevelLibrary.editor_undo` when that method exists, and otherwise runs the editor command `TRANSACTION UNDO`. The published Unreal 5.4 page for `EditorLevelLibrary` does not list `editor_undo`.
+
+SOLIDWORKS has read-only mode. Its COM edits have no reliable scripted undo. ZBrush has read-only mode. Its existing `undo` tool sends one Ctrl/Cmd+Z shortcut and does not group earlier bridge calls. Painter and Designer keep `ScopedModification` and `SDHistoryUtils.UndoGroup`. Their public APIs do not document a scripted undo call, so those two servers have no `undo_last` tool.
+
+Exported and saved files stay on disk when a scene step is undone. Each package README has the behaviour for that app.
+
+Read-only mode, one undo step per edit, and a scene diff in the reply follow the design of [EL4CTEO/rust-blender-mcp](https://github.com/EL4CTEO/rust-blender-mcp). No code from that project is included.
+
 There are **two processes** per DCC. Cursor spawning the MCP (green in **Customize → MCPs**, tools listed) is not the same as Blender, Houdini, the SOLIDWORKS listener, the Unreal Editor listener, the ZBrush listener, the Painter plugin, or the Designer plugin being up on that port.
 
 ```

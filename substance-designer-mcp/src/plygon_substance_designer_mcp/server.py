@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import functools
 import json
 import logging
 import os
@@ -13,6 +14,7 @@ from typing import Any, AsyncIterator, Dict, List, Optional
 
 from mcp.server.fastmcp import FastMCP, Image
 
+from .access import ReadOnlyError, consume_read_only_arg, read_only_enabled
 from .connection import get_designer_connection, reset_connection
 
 logging.basicConfig(
@@ -29,9 +31,10 @@ MAX_IMAGE_BYTES = 8 * 1024 * 1024
 async def server_lifespan(server: FastMCP) -> AsyncIterator[Dict[str, Any]]:
     logger.info(
         "Plygon Substance Designer MCP starting "
-        "(SUBSTANCE_DESIGNER_HOST=%s SUBSTANCE_DESIGNER_PORT=%s)",
+        "(SUBSTANCE_DESIGNER_HOST=%s SUBSTANCE_DESIGNER_PORT=%s read_only=%s)",
         os.getenv("SUBSTANCE_DESIGNER_HOST", "127.0.0.1"),
         os.getenv("SUBSTANCE_DESIGNER_PORT", "9882"),
+        read_only_enabled(),
     )
     try:
         yield {}
@@ -51,7 +54,7 @@ mcp = FastMCP(
         "capture_main_window is a Qt grab of the whole main window, not a 2D view render. "
         "Use execute_python only for what the other tools do not cover, in small steps. "
         "It runs inside Designer and is full local code execution. "
-        "This bridge is experimental."
+        "This bridge is experimental. Read-only mode (PLYGON_READ_ONLY=1 or --read-only) blocks every write tool, including execute_python. Graph edits stay one UndoGroup."
     ),
 )
 
@@ -73,7 +76,58 @@ def _read_image(path: str) -> Image:
     return Image(data=data, format="png")
 
 
-@mcp.tool()
+# Explicit read/write classification for every MCP tool. A test fails when a
+# new tool is missing from this map. "write" includes scene edits, file writes,
+# and arbitrary code execution.
+TOOL_ACCESS: Dict[str, str] = {
+    "ping_designer": "read",
+    "get_designer_info": "read",
+    "list_packages": "read",
+    "get_graph_info": "read",
+    "list_nodes": "read",
+    "capture_main_window": "read",
+    "open_package": "write",
+    "save_package": "write",
+    "create_node": "write",
+    "set_node_input": "write",
+    "connect_nodes": "write",
+    "delete_node": "write",
+    "compute_graph": "write",
+    "export_graph_outputs": "write",
+    "execute_python": "write",
+}
+
+def require_write(tool_name: str) -> None:
+    kind = TOOL_ACCESS.get(tool_name)
+    if kind not in ("read", "write"):
+        raise RuntimeError(
+            f"{tool_name} has no read/write classification. Add it to TOOL_ACCESS."
+        )
+    if kind == "write" and read_only_enabled():
+        raise ReadOnlyError(
+            f"{tool_name} is blocked. This MCP server is in read-only mode "
+            "(PLYGON_READ_ONLY=1 or --read-only). "
+            "Inspect, list, and screenshot tools still run. "
+            "Code execution and other scene or file changes are blocked. "
+            "Restart the MCP server without that variable and without --read-only to allow edits."
+        )
+
+
+def guarded_tool():
+    """Register a FastMCP tool that checks TOOL_ACCESS before the body runs."""
+
+    def decorate(fn):
+        @functools.wraps(fn)
+        def wrapped(*args, **kwargs):
+            require_write(fn.__name__)
+            return fn(*args, **kwargs)
+
+        return mcp.tool()(wrapped)
+
+    return decorate
+
+
+@guarded_tool()
 def ping_designer() -> str:
     """Check that the Designer listener is reachable and that the UI-thread timer answered.
 
@@ -84,7 +138,7 @@ def ping_designer() -> str:
     return _json(designer.send_command("ping"))
 
 
-@mcp.tool()
+@guarded_tool()
 def get_designer_info() -> str:
     """Return the listener version, Designer version, package count, and current graph id.
 
@@ -95,14 +149,14 @@ def get_designer_info() -> str:
     return _json(designer.send_command("get_designer_info"))
 
 
-@mcp.tool()
+@guarded_tool()
 def list_packages(limit: int = 64) -> str:
     """List open packages and the graph identifiers inside each one."""
     designer = get_designer_connection()
     return _json(designer.send_command("list_packages", {"limit": limit}))
 
 
-@mcp.tool()
+@guarded_tool()
 def open_package(path: str) -> str:
     """Load a .sbs package with SDPackageMgr.loadUserPackage.
 
@@ -112,7 +166,7 @@ def open_package(path: str) -> str:
     return _json(designer.send_command("open_package", {"path": path}))
 
 
-@mcp.tool()
+@guarded_tool()
 def save_package(identifier: str = "", path: str = "", save_as: str = "") -> str:
     """Save one open package. Pass identifier or path. save_as writes a new file.
 
@@ -128,7 +182,7 @@ def save_package(identifier: str = "", path: str = "", save_as: str = "") -> str
     )
 
 
-@mcp.tool()
+@guarded_tool()
 def get_graph_info(graph_id: str = "") -> str:
     """Return the current graph identifier, node count, and selected node ids.
 
@@ -139,14 +193,14 @@ def get_graph_info(graph_id: str = "") -> str:
     return _json(designer.send_command("get_graph_info", {"graph_id": graph_id}))
 
 
-@mcp.tool()
+@guarded_tool()
 def list_nodes(graph_id: str = "", limit: int = 100) -> str:
     """List nodes on a graph. Each row has an id, label, and position when available."""
     designer = get_designer_connection()
     return _json(designer.send_command("list_nodes", {"graph_id": graph_id, "limit": limit}))
 
 
-@mcp.tool()
+@guarded_tool()
 def create_node(definition_id: str, graph_id: str = "", x: float = 0.0, y: float = 0.0) -> str:
     """Create a node with SDGraph.newNode.
 
@@ -162,7 +216,7 @@ def create_node(definition_id: str, graph_id: str = "", x: float = 0.0, y: float
     )
 
 
-@mcp.tool()
+@guarded_tool()
 def set_node_input(
     node_id: str,
     prop_id: str,
@@ -191,7 +245,7 @@ def set_node_input(
     )
 
 
-@mcp.tool()
+@guarded_tool()
 def connect_nodes(
     src_id: str,
     src_output: str,
@@ -218,7 +272,7 @@ def connect_nodes(
     )
 
 
-@mcp.tool()
+@guarded_tool()
 def delete_node(node_id: str, graph_id: str = "") -> str:
     """Delete one node with SDGraph.deleteNode when that method exists.
 
@@ -229,7 +283,7 @@ def delete_node(node_id: str, graph_id: str = "") -> str:
     return _json(designer.send_command("delete_node", {"node_id": node_id, "graph_id": graph_id}))
 
 
-@mcp.tool()
+@guarded_tool()
 def compute_graph(graph_id: str = "") -> str:
     """Compute a compositing graph with graph.compute().
 
@@ -240,7 +294,7 @@ def compute_graph(graph_id: str = "") -> str:
     return _json(designer.send_command("compute_graph", {"graph_id": graph_id}))
 
 
-@mcp.tool()
+@guarded_tool()
 def export_graph_outputs(directory: str, extension: str = "png", graph_id: str = "") -> str:
     """Export graph output textures into directory.
 
@@ -257,7 +311,7 @@ def export_graph_outputs(directory: str, extension: str = "png", graph_id: str =
     )
 
 
-@mcp.tool()
+@guarded_tool()
 def capture_main_window() -> Image:
     """Grab the Designer main window with Qt and return a PNG.
 
@@ -284,7 +338,7 @@ def capture_main_window() -> Image:
                 pass
 
 
-@mcp.tool()
+@guarded_tool()
 def execute_python(code: str) -> str:
     """Execute Python inside Substance 3D Designer with the sd module available.
 
@@ -317,6 +371,7 @@ def designer_agent_strategy() -> str:
 
 def main() -> None:
     """Entry point used by Cursor / `uv run` / console script."""
+    consume_read_only_arg()
     try:
         interactive = sys.stdin.isatty()
     except (AttributeError, OSError):
