@@ -10,6 +10,36 @@ Epic's Unreal MCP is a different server. Its default address is `http://127.0.0.
 
 This package targets Unreal Engine 5.4 and newer. The clicks below are for the 5.9 Preview editor on Windows 11.
 
+## Read-only mode and undo
+
+The MCP server can refuse edits. Set `PLYGON_READ_ONLY` to `1`, or pass `--read-only` after `plygon-unreal-mcp` in `args`. `ping_unreal`, `get_addon_info`, `get_level_info`, `list_actors`, `get_actor_info`, `list_assets`, `list_pcg`, and `get_viewport_screenshot` still run when the editor is listening. `select_actors`, `spawn_actor`, `set_actor_transform`, `delete_actor`, `import_asset`, `set_pcg_parameter`, `generate_pcg`, `execute_python`, and `undo_last` return an error that names the tool and says read-only mode is on. Restart the MCP server without that variable and without `--read-only` to allow edits.
+
+```json
+{
+  "mcpServers": {
+    "plygon-unreal": {
+      "command": "uvx",
+      "args": [
+        "--from",
+        "git+https://github.com/Plygonality/Plygon-mcp.git#subdirectory=unreal-mcp",
+        "plygon-unreal-mcp"
+      ],
+      "env": {
+        "UNREAL_HOST": "127.0.0.1",
+        "UNREAL_PORT": "9879",
+        "PLYGON_READ_ONLY": "1"
+      }
+    }
+  }
+}
+```
+
+On Windows, keep the `cmd` and `uvx.exe` command from the install section and add `PLYGON_READ_ONLY` to that server's `env` object.
+
+With read-only mode off, each mutating tool already opens one `ScopedEditorTransaction`. The reply can include `scene_diff` for level actors added, removed, renamed, or modified. Rename detection uses the actor path. `undo_last` takes `steps` from 1 to 32. It calls `EditorLevelLibrary.editor_undo` when that method exists. The published Unreal 5.4 page for `EditorLevelLibrary` does not list `editor_undo`, so those builds run the editor command `TRANSACTION UNDO` through `SystemLibrary.execute_console_command`. The tool stops at the number of transactions this listener opened and has not yet undone. The editor undo stack is global, so a user edit made after an agent edit is the newest step. A failed command that opened a transaction rolls back with the same undo call. Imported files stay on disk.
+
+This follows the transaction, scene-diff, and read-only design of [EL4CTEO/rust-blender-mcp](https://github.com/EL4CTEO/rust-blender-mcp). No code from that project is included.
+
 ## 1. What you need
 
 - Windows 11.

@@ -30,6 +30,38 @@ Cursor showing the MCP **green with tools listed is not enough**. That only mean
 
 ---
 
+## Read-only mode and undo
+
+The MCP server can refuse edits. Set `PLYGON_READ_ONLY` to `1`, or pass `--read-only` after `plygon-houdini-mcp` in `args`. `ping_houdini`, `get_addon_info`, `get_scene_info`, `list_nodes`, `get_node_info`, and `get_viewport_screenshot` still run when Houdini is listening. `create_node`, `delete_node`, `set_node_parm`, `connect_nodes`, `layout_nodes`, `cook_node`, `create_primitive`, `save_hip`, `execute_houdini_code`, `execute_hscript`, and `undo_last` return an error that names the tool and says read-only mode is on. Restart the MCP server without that variable and without `--read-only` to allow edits.
+
+```json
+{
+  "mcpServers": {
+    "plygon-houdini": {
+      "command": "uvx",
+      "args": [
+        "--from",
+        "git+https://github.com/Plygonality/Plygon-mcp.git#subdirectory=houdini-mcp",
+        "plygon-houdini-mcp"
+      ],
+      "env": {
+        "HOUDINI_HOST": "127.0.0.1",
+        "HOUDINI_PORT": "9877",
+        "PLYGON_READ_ONLY": "1"
+      }
+    }
+  }
+}
+```
+
+On Windows, keep the `cmd` and `uvx.exe` command from the install section and add `PLYGON_READ_ONLY` to that server's `env` object.
+
+With read-only mode off, each mutating tool runs inside `hou.undos.group` with a label that starts with `Plygon:`. The reply can include `scene_diff` for nodes added, removed, renamed, or modified. Rename detection uses `hou.Node.sessionId()`. `undo_last` takes `steps` from 1 to 32 and calls `hou.undos.performUndo` that many times. When `hou.undos.undoLabels()` is available, a step is undone only when the next label starts with `Plygon:`. A newer edit made in Houdini stays on the stack. A failed call rolls back only when that label landed. Saved hip files stay on disk.
+
+This follows the transaction, scene-diff, and read-only design of [EL4CTEO/rust-blender-mcp](https://github.com/EL4CTEO/rust-blender-mcp). No code from that project is included.
+
+---
+
 ## Why this one
 
 Most "AI for Houdini" stacks want your scene in the cloud, or they dump hundreds of tools into the context window.

@@ -911,3 +911,106 @@ def test_screenshot_size_check_does_not_touch_editors(monkeypatch):
         addon.BlenderMCPServer().get_viewport_screenshot(max_size=1)
 
     assert node_editor.type == "NODE_EDITOR"
+
+
+class _PointerBlock:
+    def __init__(self, name, pointer):
+        self.name = name
+        self.pointer = pointer
+
+    def as_pointer(self):
+        return self.pointer
+
+
+class _SceneObject(_PointerBlock):
+    def __init__(self, name, pointer):
+        super().__init__(name, pointer)
+        self.type = "MESH"
+        self.location = [0.0, 0.0, 0.0]
+        self.rotation_euler = [0.0, 0.0, 0.0]
+        self.scale = [1.0, 1.0, 1.0]
+        self.data = _PointerBlock(name, pointer + 10)
+
+
+def _install_undo_ops(bpy):
+    pushed = []
+    undone = []
+
+    def undo_push(message=""):
+        pushed.append(message)
+        return {"FINISHED"}
+
+    def undo():
+        undone.append(True)
+        if not pushed:
+            raise RuntimeError("nothing to undo")
+        pushed.pop()
+        return {"FINISHED"}
+
+    bpy.ops.ed = types.SimpleNamespace(undo_push=undo_push, undo=undo)
+    return pushed, undone
+
+
+def test_mutating_command_pushes_one_named_undo_and_a_scene_diff(monkeypatch):
+    addon, bpy = load_addon(monkeypatch)
+    pushed, undone = _install_undo_ops(bpy)
+    cube = _SceneObject("Cube", 1)
+    mesh = cube.data
+    bpy.data.objects = [cube]
+    bpy.data.meshes = [mesh]
+    server = addon.BlenderMCPServer()
+
+    ping = server.execute_command({"type": "ping"})
+    assert ping == {"status": "success", "result": {"pong": True}}
+    assert pushed == []
+
+    def move(name, location=None, rotation=None, scale=None):
+        del name, rotation, scale
+        cube.location = list(location)
+        cube.name = "Box"
+        return {"name": cube.name}
+
+    server.set_object_transform = move
+    moved = server.execute_command(
+        {"type": "set_object_transform", "params": {"name": "Cube", "location": [1, 2, 3]}}
+    )
+
+    assert moved["status"] == "success"
+    assert moved["undo_step"] == "Plygon: set_object_transform"
+    assert pushed == ["Plygon: set_object_transform"]
+    assert moved["scene_diff"]["objects_renamed"] == [{"from": "Cube", "to": "Box"}]
+    assert moved["scene_diff"]["objects_added"] == []
+    assert server._agent_undo_steps == 1
+    assert undone == []
+
+    failed = server.execute_command({"type": "delete_object", "params": {"name": "missing"}})
+    assert failed["status"] == "error"
+    assert undone == [True]
+    assert server._agent_undo_steps == 1
+    assert pushed == ["Plygon: set_object_transform"]
+
+    refused = server.execute_command({"type": "undo", "params": {"steps": 2}})
+    assert refused["status"] == "error"
+    assert "1" in refused["message"]
+    assert server._agent_undo_steps == 1
+
+    undone.clear()
+    reverted = server.execute_command({"type": "undo", "params": {"steps": 1}})
+    assert reverted["status"] == "success"
+    assert reverted["result"] == {"undone": 1, "remaining_agent_steps": 0}
+    assert undone == [True]
+    assert server._agent_undo_steps == 0
+
+
+def test_mutating_command_fails_before_the_edit_when_undo_push_is_missing(monkeypatch):
+    addon, bpy = load_addon(monkeypatch)
+    bpy.data.objects = []
+    server = addon.BlenderMCPServer()
+
+    result = server.execute_command(
+        {"type": "select_objects", "params": {"names": ["Cube"], "mode": "REPLACE"}}
+    )
+
+    assert result["status"] == "error"
+    assert "undo_push" in result["message"]
+    assert server._agent_undo_steps == 0

@@ -26,6 +26,38 @@ This bridge is Windows-only, because SOLIDWORKS is. The MCP package itself impor
 
 ---
 
+## Read-only mode and undo
+
+The MCP server can refuse edits. Set `PLYGON_READ_ONLY` to `1`, or pass `--read-only` after `plygon-solidworks-mcp` in `args`. `ping_solidworks`, `get_addon_info`, `get_document_info`, `list_features`, `get_mass_properties`, `get_custom_properties`, and `get_viewport_screenshot` still run when the listener is up. `set_custom_property`, `new_document`, `create_extruded_box`, `rebuild`, `save_document`, `export_document`, and `execute_solidworks_code` return an error that names the tool and says read-only mode is on. Restart the MCP server without that variable and without `--read-only` to allow edits.
+
+```json
+{
+  "mcpServers": {
+    "plygon-solidworks": {
+      "command": "uvx",
+      "args": [
+        "--from",
+        "git+https://github.com/Plygonality/Plygon-mcp.git#subdirectory=solidworks-mcp",
+        "plygon-solidworks-mcp"
+      ],
+      "env": {
+        "SOLIDWORKS_HOST": "127.0.0.1",
+        "SOLIDWORKS_PORT": "9878",
+        "PLYGON_READ_ONLY": "1"
+      }
+    }
+  }
+}
+```
+
+On Windows, keep the `cmd` and `uvx.exe` command from the install section and add `PLYGON_READ_ONLY` to that server's `env` object.
+
+This bridge has read-only mode and no `undo_last` tool. The SOLIDWORKS COM calls used here have no reliable scripted undo that records each agent edit as one step. Saved and exported files stay on disk either way.
+
+This read-only switch follows the design of [EL4CTEO/rust-blender-mcp](https://github.com/EL4CTEO/rust-blender-mcp). No code from that project is included.
+
+---
+
 ## Install
 
 You need three things:

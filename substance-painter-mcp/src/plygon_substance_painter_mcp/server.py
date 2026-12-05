@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import functools
 import json
 import logging
 import os
@@ -13,6 +14,7 @@ from typing import Any, AsyncIterator, Dict, List, Optional
 
 from mcp.server.fastmcp import FastMCP, Image
 
+from .access import ReadOnlyError, consume_read_only_arg, read_only_enabled
 from .connection import get_painter_connection, reset_connection
 
 logging.basicConfig(
@@ -28,9 +30,10 @@ MAX_IMAGE_BYTES = 8 * 1024 * 1024
 @asynccontextmanager
 async def server_lifespan(server: FastMCP) -> AsyncIterator[Dict[str, Any]]:
     logger.info(
-        "Plygon Substance Painter MCP starting (SUBSTANCE_PAINTER_HOST=%s SUBSTANCE_PAINTER_PORT=%s)",
+        "Plygon Substance Painter MCP starting (SUBSTANCE_PAINTER_HOST=%s SUBSTANCE_PAINTER_PORT=%s read_only=%s)",
         os.getenv("SUBSTANCE_PAINTER_HOST", "127.0.0.1"),
         os.getenv("SUBSTANCE_PAINTER_PORT", "9881"),
+        read_only_enabled(),
     )
     try:
         yield {}
@@ -52,7 +55,7 @@ mcp = FastMCP(
         "Use execute_python only for what the other tools do not cover, in small steps. "
         "It runs inside Painter and is full local code execution. "
         "This bridge is not Adobe's --enable-remote-scripting HTTP port. "
-        "This bridge is experimental."
+        "This bridge is experimental. Read-only mode (PLYGON_READ_ONLY=1 or --read-only) blocks every write tool, including execute_python. Layer edits stay one ScopedModification group."
     ),
 )
 
@@ -74,7 +77,61 @@ def _read_image(path: str) -> Image:
     return Image(data=data, format="png")
 
 
-@mcp.tool()
+# Explicit read/write classification for every MCP tool. A test fails when a
+# new tool is missing from this map. "write" includes scene edits, file writes,
+# and arbitrary code execution.
+TOOL_ACCESS: Dict[str, str] = {
+    "ping_painter": "read",
+    "get_painter_info": "read",
+    "get_project_info": "read",
+    "list_texture_sets": "read",
+    "list_layers": "read",
+    "get_camera": "read",
+    "capture_main_window": "read",
+    "list_events": "read",
+    "open_project": "write",
+    "save_project": "write",
+    "insert_fill_layer": "write",
+    "set_layer_blending": "write",
+    "delete_layer": "write",
+    "export_textures": "write",
+    "start_bake": "write",
+    "import_resource": "write",
+    "set_camera": "write",
+    "execute_python": "write",
+}
+
+def require_write(tool_name: str) -> None:
+    kind = TOOL_ACCESS.get(tool_name)
+    if kind not in ("read", "write"):
+        raise RuntimeError(
+            f"{tool_name} has no read/write classification. Add it to TOOL_ACCESS."
+        )
+    if kind == "write" and read_only_enabled():
+        raise ReadOnlyError(
+            f"{tool_name} is blocked. This MCP server is in read-only mode "
+            "(PLYGON_READ_ONLY=1 or --read-only). "
+            "Inspect, list, and screenshot tools still run. "
+            "Code execution and other scene or file changes are blocked. "
+            "Restart the MCP server without that variable and without --read-only to allow edits."
+        )
+
+
+def guarded_tool():
+    """Register a FastMCP tool that checks TOOL_ACCESS before the body runs."""
+
+    def decorate(fn):
+        @functools.wraps(fn)
+        def wrapped(*args, **kwargs):
+            require_write(fn.__name__)
+            return fn(*args, **kwargs)
+
+        return mcp.tool()(wrapped)
+
+    return decorate
+
+
+@guarded_tool()
 def ping_painter() -> str:
     """Check that the Painter listener is reachable and that the UI-thread timer answered.
 
@@ -85,7 +142,7 @@ def ping_painter() -> str:
     return _json(painter.send_command("ping"))
 
 
-@mcp.tool()
+@guarded_tool()
 def get_painter_info() -> str:
     """Return the listener version, Painter version, and whether a project is open.
 
@@ -96,7 +153,7 @@ def get_painter_info() -> str:
     return _json(painter.send_command("get_painter_info"))
 
 
-@mcp.tool()
+@guarded_tool()
 def get_project_info() -> str:
     """Return the open project name, path, save state, busy flag, and texture set count.
 
@@ -106,7 +163,7 @@ def get_project_info() -> str:
     return _json(painter.send_command("get_project_info"))
 
 
-@mcp.tool()
+@guarded_tool()
 def open_project(path: str) -> str:
     """Open a .spp project. path is an absolute path on this machine.
 
@@ -116,7 +173,7 @@ def open_project(path: str) -> str:
     return _json(painter.send_command("open_project", {"path": path}))
 
 
-@mcp.tool()
+@guarded_tool()
 def save_project(path: str = "") -> str:
     """Save the open project. Pass path to save a copy with Save As.
 
@@ -126,14 +183,14 @@ def save_project(path: str = "") -> str:
     return _json(painter.send_command("save_project", {"path": path}))
 
 
-@mcp.tool()
+@guarded_tool()
 def list_texture_sets(limit: int = 64) -> str:
     """List texture sets in the open project, with stack names and resolution when available."""
     painter = get_painter_connection()
     return _json(painter.send_command("list_texture_sets", {"limit": limit}))
 
 
-@mcp.tool()
+@guarded_tool()
 def list_layers(texture_set: str = "", limit: int = 64) -> str:
     """List layer-stack nodes on one texture set, or on the active stack when texture_set is empty.
 
@@ -148,7 +205,7 @@ def list_layers(texture_set: str = "", limit: int = 64) -> str:
     )
 
 
-@mcp.tool()
+@guarded_tool()
 def insert_fill_layer(texture_set: str = "") -> str:
     """Insert a fill layer at the top of a texture set stack.
 
@@ -159,7 +216,7 @@ def insert_fill_layer(texture_set: str = "") -> str:
     return _json(painter.send_command("insert_fill_layer", {"texture_set": texture_set}))
 
 
-@mcp.tool()
+@guarded_tool()
 def set_layer_blending(uid: int, mode: str, channel: str = "") -> str:
     """Set the blending mode of one layer by uid.
 
@@ -175,14 +232,14 @@ def set_layer_blending(uid: int, mode: str, channel: str = "") -> str:
     )
 
 
-@mcp.tool()
+@guarded_tool()
 def delete_layer(uid: int) -> str:
     """Delete one layer-stack node by uid. The delete is one ScopedModification."""
     painter = get_painter_connection()
     return _json(painter.send_command("delete_layer", {"uid": uid}))
 
 
-@mcp.tool()
+@guarded_tool()
 def export_textures(
     export_path: str,
     texture_set: str = "",
@@ -211,7 +268,7 @@ def export_textures(
     )
 
 
-@mcp.tool()
+@guarded_tool()
 def start_bake(texture_set: str = "") -> str:
     """Start an asynchronous mesh-map bake.
 
@@ -223,7 +280,7 @@ def start_bake(texture_set: str = "") -> str:
     return _json(painter.send_command("start_bake", {"texture_set": texture_set}))
 
 
-@mcp.tool()
+@guarded_tool()
 def import_resource(path: str, usage: str = "TEXTURE", name: str = "") -> str:
     """Import one file into the open project shelf with import_project_resource.
 
@@ -239,7 +296,7 @@ def import_resource(path: str, usage: str = "TEXTURE", name: str = "") -> str:
     )
 
 
-@mcp.tool()
+@guarded_tool()
 def get_camera() -> str:
     """Read the default camera position, rotation, field of view, and projection.
 
@@ -250,7 +307,7 @@ def get_camera() -> str:
     return _json(painter.send_command("get_camera"))
 
 
-@mcp.tool()
+@guarded_tool()
 def set_camera(
     position: Optional[List[float]] = None,
     rotation: Optional[List[float]] = None,
@@ -274,7 +331,7 @@ def set_camera(
     return _json(painter.send_command("set_camera", params))
 
 
-@mcp.tool()
+@guarded_tool()
 def capture_main_window() -> Image:
     """Grab the Painter main window with Qt and return a PNG.
 
@@ -301,7 +358,7 @@ def capture_main_window() -> Image:
                 pass
 
 
-@mcp.tool()
+@guarded_tool()
 def list_events(limit: int = 32) -> str:
     """Return recent Painter events the listener subscribed to.
 
@@ -312,7 +369,7 @@ def list_events(limit: int = 32) -> str:
     return _json(painter.send_command("list_events", {"limit": limit}))
 
 
-@mcp.tool()
+@guarded_tool()
 def execute_python(code: str) -> str:
     """Execute Python inside Substance 3D Painter with substance_painter available.
 
@@ -345,6 +402,7 @@ def painter_agent_strategy() -> str:
 
 def main() -> None:
     """Entry point used by Cursor / `uv run` / console script."""
+    consume_read_only_arg()
     try:
         interactive = sys.stdin.isatty()
     except (AttributeError, OSError):

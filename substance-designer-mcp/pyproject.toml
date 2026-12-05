@@ -1,6 +1,6 @@
 [project]
 name = "plygon-substance-designer-mcp"
-version = "0.2.4"
+version = "0.2.5"
 description = "Talk to Adobe Substance 3D Designer from Cursor. Experimental local MCP, no telemetry, fork-friendly."
 readme = "README.md"
 requires-python = ">=3.10"

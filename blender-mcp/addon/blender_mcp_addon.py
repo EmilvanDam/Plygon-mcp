@@ -49,6 +49,31 @@ MAX_BUFFER_BYTES = 4 * 1024 * 1024
 MAX_EXECUTE_STDOUT_BYTES = 256 * 1024
 MAX_PENDING_COMMANDS = 128
 MAX_COMMANDS_PER_TICK = 1
+MAX_AGENT_UNDO_STEPS = 32
+_DIFF_LIMIT = 32
+MUTATING_COMMANDS = frozenset(
+    {
+        "execute_code",
+        "create_primitive",
+        "delete_object",
+        "set_object_transform",
+        "set_material",
+        "select_objects",
+        "export_scene",
+    }
+)
+_DATABLOCK_COLLECTIONS = (
+    "meshes",
+    "materials",
+    "lights",
+    "cameras",
+    "curves",
+    "metaballs",
+    "images",
+    "node_groups",
+    "worlds",
+    "textures",
+)
 
 _server = None
 _MALFORMED_JSON = object()
@@ -376,6 +401,149 @@ def _ensure_object_mode(view3d_context=None):
         )
 
 
+def _parse_undo_steps(steps) -> int:
+    try:
+        count = int(steps)
+    except (TypeError, ValueError) as exc:
+        raise ValueError(
+            f"steps must be an integer from 1 to {MAX_AGENT_UNDO_STEPS}"
+        ) from exc
+    if count < 1 or count > MAX_AGENT_UNDO_STEPS:
+        raise ValueError(f"steps must be an integer from 1 to {MAX_AGENT_UNDO_STEPS}")
+    return count
+
+
+def _identity(item):
+    pointer = getattr(item, "as_pointer", None)
+    if callable(pointer):
+        try:
+            return ("ptr", int(pointer()))
+        except (TypeError, ValueError):
+            pass
+    return ("py", id(item))
+
+
+def _coords(value):
+    if value is None:
+        return None
+    try:
+        return tuple(round(float(component), 5) for component in list(value))
+    except (TypeError, ValueError):
+        return repr(value)
+
+
+def _object_record(obj):
+    data = getattr(obj, "data", None)
+    data_name = getattr(data, "name", None) if data is not None else None
+    return {
+        "name": str(getattr(obj, "name", "")),
+        "signature": (
+            str(getattr(obj, "type", "")),
+            _coords(getattr(obj, "location", None)),
+            _coords(getattr(obj, "rotation_euler", None)),
+            _coords(getattr(obj, "scale", None)),
+            data_name,
+        ),
+    }
+
+
+def _block_signature(item):
+    counts = []
+    for attr in ("vertices", "edges", "polygons", "splines"):
+        value = getattr(item, attr, None)
+        if value is None:
+            continue
+        try:
+            counts.append((attr, len(value)))
+        except TypeError:
+            continue
+    return tuple(counts)
+
+
+def _cap(items):
+    ordered = list(items)
+    if len(ordered) <= _DIFF_LIMIT:
+        return ordered, False
+    return ordered[:_DIFF_LIMIT], True
+
+
+def _diff_maps(before, after):
+    added = []
+    removed = []
+    renamed = []
+    modified = []
+    for ident in after.keys() - before.keys():
+        added.append(after[ident]["name"])
+    for ident in before.keys() - after.keys():
+        removed.append(before[ident]["name"])
+    for ident in before.keys() & after.keys():
+        old = before[ident]
+        new = after[ident]
+        if old["name"] != new["name"]:
+            renamed.append({"from": old["name"], "to": new["name"]})
+        elif old["signature"] != new["signature"]:
+            modified.append(new["name"])
+    added, add_cut = _cap(sorted(added, key=str))
+    removed, rem_cut = _cap(sorted(removed, key=str))
+    renamed, ren_cut = _cap(sorted(renamed, key=lambda item: (str(item["from"]), str(item["to"]))))
+    modified, mod_cut = _cap(sorted(modified, key=str))
+    return {
+        "added": added,
+        "removed": removed,
+        "renamed": renamed,
+        "modified": modified,
+        "truncated": add_cut or rem_cut or ren_cut or mod_cut,
+    }
+
+
+def _snapshot_scene():
+    try:
+        data = bpy.data
+        objects = list(data.objects)
+    except Exception:
+        return None
+    obj_map = {}
+    for obj in objects:
+        obj_map[_identity(obj)] = _object_record(obj)
+    blocks = {}
+    for coll_name in _DATABLOCK_COLLECTIONS:
+        coll = getattr(data, coll_name, None)
+        if coll is None:
+            continue
+        try:
+            items = list(coll)
+        except TypeError:
+            continue
+        for item in items:
+            name = str(getattr(item, "name", ""))
+            blocks[(coll_name, _identity(item))] = {
+                "name": f"{coll_name}:{name}",
+                "signature": _block_signature(item),
+            }
+    return {"objects": obj_map, "datablocks": blocks}
+
+
+def _scene_diff(before, after):
+    if not before or not after:
+        return None
+    objects = _diff_maps(before["objects"], after["objects"])
+    blocks = _diff_maps(before["datablocks"], after["datablocks"])
+    diff = {
+        "scope": "objects_and_datablocks",
+        "objects_added": objects["added"],
+        "objects_removed": objects["removed"],
+        "objects_renamed": objects["renamed"],
+        "objects_modified": objects["modified"],
+        "datablocks_added": blocks["added"],
+        "datablocks_removed": blocks["removed"],
+        "datablocks_renamed": blocks["renamed"],
+        "datablocks_modified": blocks["modified"],
+    }
+    if objects["truncated"] or blocks["truncated"]:
+        diff["truncated"] = True
+    return diff
+
+
 class BlenderMCPServer:
     """Accept JSON commands over TCP and run them on Blender's main thread."""
 
@@ -392,6 +560,7 @@ class BlenderMCPServer:
         # Each attribute access builds a new bound method. The timer API must
         # see this same object for register, is_registered, and unregister.
         self._drain_fn = self._drain_command_queue
+        self._agent_undo_steps = 0
 
     def start(self) -> bool:
         self.start_failure = None
@@ -619,14 +788,71 @@ class BlenderMCPServer:
             "set_material": self.set_material,
             "select_objects": self.select_objects,
             "export_scene": self.export_scene,
+            "undo": self.undo,
         }
 
         handler = handlers.get(cmd_type)
         if not handler:
             return {"status": "error", "message": f"Unknown command type: {cmd_type}"}
 
-        result = self._invoke_handler(handler, cmd_type, params)
-        return {"status": "success", "result": result}
+        if cmd_type not in MUTATING_COMMANDS:
+            result = self._invoke_handler(handler, cmd_type, params)
+            return {"status": "success", "result": result}
+        return self._run_mutating(handler, cmd_type, params)
+
+    def _push_blender_undo(self, message: str) -> None:
+        ed = getattr(getattr(bpy, "ops", None), "ed", None)
+        push = getattr(ed, "undo_push", None)
+        if not callable(push):
+            raise RuntimeError(
+                "bpy.ops.ed.undo_push is not available. "
+                "Mutating tools need Blender's undo stack. Background mode does not provide it."
+            )
+        push(message=message)
+
+    def _perform_blender_undo(self) -> None:
+        ed = getattr(getattr(bpy, "ops", None), "ed", None)
+        undo = getattr(ed, "undo", None)
+        if not callable(undo):
+            raise RuntimeError("bpy.ops.ed.undo is not available.")
+        undo()
+
+    def _run_mutating(self, handler, cmd_type, params):
+        message = f"Plygon: {cmd_type}"
+        before = _snapshot_scene()
+        self._push_blender_undo(message)
+        try:
+            result = self._invoke_handler(handler, cmd_type, params)
+        except Exception as exc:
+            try:
+                self._perform_blender_undo()
+            except Exception as undo_exc:
+                raise RuntimeError(
+                    f"{exc}; rollback with bpy.ops.ed.undo failed: {undo_exc}"
+                ) from exc
+            raise
+        self._agent_undo_steps += 1
+        response = {"status": "success", "result": result, "undo_step": message}
+        try:
+            diff = _scene_diff(before, _snapshot_scene())
+        except Exception:
+            diff = None
+        if diff is not None:
+            response["scene_diff"] = diff
+        return response
+
+    def undo(self, steps: int = 1):
+        count = _parse_undo_steps(steps)
+        if count > self._agent_undo_steps:
+            raise ValueError(
+                f"This listener has {self._agent_undo_steps} Plygon undo step(s) "
+                f"that have not been undone. Refusing to call bpy.ops.ed.undo {count} time(s). "
+                "Blender's undo stack is global, so this limit avoids walking edits made outside the bridge."
+            )
+        for _ in range(count):
+            self._perform_blender_undo()
+            self._agent_undo_steps -= 1
+        return {"undone": count, "remaining_agent_steps": self._agent_undo_steps}
 
     def _invoke_handler(self, handler, cmd_type, params):
         if cmd_type == "ping":
@@ -666,7 +892,13 @@ class BlenderMCPServer:
                     "set_material",
                     "select_objects",
                     "export_scene",
+                    "undo",
                 ]
+            ),
+            "undo": (
+                "Mutating commands call bpy.ops.ed.undo_push with a Plygon: message "
+                "before the change. The undo command calls bpy.ops.ed.undo. "
+                "Blender's undo stack is global. Mesh operators also record their own step."
             ),
         }
 

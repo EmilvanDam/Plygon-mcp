@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import functools
 import json
 import logging
 import os
@@ -15,6 +16,7 @@ from typing import Any, AsyncIterator, Dict, Optional
 
 from mcp.server.fastmcp import FastMCP, Image
 
+from .access import ReadOnlyError, consume_read_only_arg, read_only_enabled
 from .connection import get_zbrush_connection, reset_connection
 
 logging.basicConfig(
@@ -31,9 +33,10 @@ MAX_CANVAS_FILE_BYTES = 8 * 1024 * 1024
 @asynccontextmanager
 async def server_lifespan(server: FastMCP) -> AsyncIterator[Dict[str, Any]]:
     logger.info(
-        "Plygon ZBrush MCP starting (ZBRUSH_HOST=%s ZBRUSH_PORT=%s)",
+        "Plygon ZBrush MCP starting (ZBRUSH_HOST=%s ZBRUSH_PORT=%s read_only=%s)",
         os.getenv("ZBRUSH_HOST", "127.0.0.1"),
         os.getenv("ZBRUSH_PORT", "9880"),
+        read_only_enabled(),
     )
     try:
         yield {}
@@ -55,7 +58,7 @@ mcp = FastMCP(
         "Use execute_python only for what the other tools do not cover, in small steps. "
         "It runs inside ZBrush and is full local code execution. "
         "Save the user's tool before destructive operations. "
-        "This bridge is experimental."
+        "This bridge is experimental. Read-only mode (PLYGON_READ_ONLY=1 or --read-only) blocks every write tool, including execute_python and undo. The undo tool sends one shortcut."
     ),
 )
 
@@ -158,7 +161,60 @@ def canvas_file_to_image(path: str) -> Image:
     )
 
 
-@mcp.tool()
+# Explicit read/write classification for every MCP tool. A test fails when a
+# new tool is missing from this map. "write" includes scene edits, file writes,
+# and arbitrary code execution.
+TOOL_ACCESS: Dict[str, str] = {
+    "ping_zbrush": "read",
+    "get_zbrush_info": "read",
+    "list_subtools": "read",
+    "get_mesh_info": "read",
+    "get_value": "read",
+    "get_canvas_screenshot": "read",
+    "select_subtool": "write",
+    "set_transform": "write",
+    "press_button": "write",
+    "set_value": "write",
+    "dynamesh": "write",
+    "zremesh": "write",
+    "subdivide": "write",
+    "import_mesh": "write",
+    "export_mesh": "write",
+    "undo": "write",
+    "execute_python": "write",
+}
+
+def require_write(tool_name: str) -> None:
+    kind = TOOL_ACCESS.get(tool_name)
+    if kind not in ("read", "write"):
+        raise RuntimeError(
+            f"{tool_name} has no read/write classification. Add it to TOOL_ACCESS."
+        )
+    if kind == "write" and read_only_enabled():
+        raise ReadOnlyError(
+            f"{tool_name} is blocked. This MCP server is in read-only mode "
+            "(PLYGON_READ_ONLY=1 or --read-only). "
+            "Inspect, list, and screenshot tools still run. "
+            "Code execution and other scene or file changes are blocked. "
+            "Restart the MCP server without that variable and without --read-only to allow edits."
+        )
+
+
+def guarded_tool():
+    """Register a FastMCP tool that checks TOOL_ACCESS before the body runs."""
+
+    def decorate(fn):
+        @functools.wraps(fn)
+        def wrapped(*args, **kwargs):
+            require_write(fn.__name__)
+            return fn(*args, **kwargs)
+
+        return mcp.tool()(wrapped)
+
+    return decorate
+
+
+@guarded_tool()
 def ping_zbrush() -> str:
     """Check that the ZBrush listener is reachable and that a UI-thread pump answered.
 
@@ -170,7 +226,7 @@ def ping_zbrush() -> str:
     return _json(zbrush.send_command("ping"))
 
 
-@mcp.tool()
+@guarded_tool()
 def get_zbrush_info() -> str:
     """Return the ZBrush version, edition, active tool, and listener pump mode.
 
@@ -182,7 +238,7 @@ def get_zbrush_info() -> str:
     return _json(zbrush.send_command("get_zbrush_info"))
 
 
-@mcp.tool()
+@guarded_tool()
 def list_subtools(limit: int = 64, read_labels: bool = True) -> str:
     """List subtools on the active tool.
 
@@ -203,7 +259,7 @@ def list_subtools(limit: int = 64, read_labels: bool = True) -> str:
     )
 
 
-@mcp.tool()
+@guarded_tool()
 def select_subtool(index: Optional[int] = None, name: str = "") -> str:
     """Select one subtool by index or by name.
 
@@ -217,7 +273,7 @@ def select_subtool(index: Optional[int] = None, name: str = "") -> str:
     return _json(zbrush.send_command("select_subtool", params))
 
 
-@mcp.tool()
+@guarded_tool()
 def get_mesh_info() -> str:
     """Read counts, bounding box, area, and volume for the active subtool.
 
@@ -231,7 +287,7 @@ def get_mesh_info() -> str:
     return _json(zbrush.send_command("get_mesh_info"))
 
 
-@mcp.tool()
+@guarded_tool()
 def set_transform(
     x_position: Optional[float] = None,
     y_position: Optional[float] = None,
@@ -270,7 +326,7 @@ def set_transform(
     return _json(zbrush.send_command("set_transform", params))
 
 
-@mcp.tool()
+@guarded_tool()
 def press_button(item_path: str) -> str:
     """Press one ZBrush button by item path.
 
@@ -283,7 +339,7 @@ def press_button(item_path: str) -> str:
     return _json(zbrush.send_command("press_button", {"item_path": item_path}))
 
 
-@mcp.tool()
+@guarded_tool()
 def get_value(item_path: str) -> str:
     """Read one interface item with zbrush.commands.get.
 
@@ -294,7 +350,7 @@ def get_value(item_path: str) -> str:
     return _json(zbrush.send_command("get_value", {"item_path": item_path}))
 
 
-@mcp.tool()
+@guarded_tool()
 def set_value(item_path: str, value: Any, vertical: Optional[float] = None) -> str:
     """Set one interface item with zbrush.commands.set.
 
@@ -308,7 +364,7 @@ def set_value(item_path: str, value: Any, vertical: Optional[float] = None) -> s
     return _json(zbrush.send_command("set_value", params))
 
 
-@mcp.tool()
+@guarded_tool()
 def dynamesh(resolution: Optional[float] = None) -> str:
     """Press the DynaMesh button in the Geometry palette.
 
@@ -325,7 +381,7 @@ def dynamesh(resolution: Optional[float] = None) -> str:
     return _json(zbrush.send_command("dynamesh", params))
 
 
-@mcp.tool()
+@guarded_tool()
 def zremesh(target_polygons: Optional[float] = None) -> str:
     """Press the ZRemesher button in the Geometry palette.
 
@@ -343,7 +399,7 @@ def zremesh(target_polygons: Optional[float] = None) -> str:
     return _json(zbrush.send_command("zremesh", params))
 
 
-@mcp.tool()
+@guarded_tool()
 def subdivide(levels: int = 1) -> str:
     """Press Tool:Geometry:Divide, the button in Maxon's freeze example.
 
@@ -355,7 +411,7 @@ def subdivide(levels: int = 1) -> str:
     return _json(zbrush.send_command("subdivide", {"levels": levels}))
 
 
-@mcp.tool()
+@guarded_tool()
 def import_mesh(filepath: str) -> str:
     """Import a mesh with set_next_filename and Tool:Import.
 
@@ -368,7 +424,7 @@ def import_mesh(filepath: str) -> str:
     return _json(zbrush.send_command("import_mesh", {"filepath": filepath}))
 
 
-@mcp.tool()
+@guarded_tool()
 def export_mesh(filepath: str) -> str:
     """Export the active tool with set_next_filename and Tool:Export.
 
@@ -381,7 +437,7 @@ def export_mesh(filepath: str) -> str:
     return _json(zbrush.send_command("export_mesh", {"filepath": filepath}))
 
 
-@mcp.tool()
+@guarded_tool()
 def get_canvas_screenshot() -> Image:
     """Export the current ZBrush document and return it as an image.
 
@@ -412,7 +468,7 @@ def get_canvas_screenshot() -> Image:
                 pass
 
 
-@mcp.tool()
+@guarded_tool()
 def undo() -> str:
     """Send the undo shortcut with zbrush.commands.press_key.
 
@@ -424,7 +480,7 @@ def undo() -> str:
     return _json(zbrush.send_command("undo"))
 
 
-@mcp.tool()
+@guarded_tool()
 def execute_python(code: str) -> str:
     """Execute Python inside ZBrush with zbrush.commands available as zbc.
 
@@ -458,6 +514,7 @@ def zbrush_agent_strategy() -> str:
 
 def main() -> None:
     """Entry point used by Cursor / `uv run` / console script."""
+    consume_read_only_arg()
     try:
         interactive = sys.stdin.isatty()
     except (AttributeError, OSError):

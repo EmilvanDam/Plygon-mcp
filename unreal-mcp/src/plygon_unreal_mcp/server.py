@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import functools
 import json
 import logging
 import os
@@ -13,6 +14,7 @@ from typing import Any, AsyncIterator, Dict, List, Optional
 
 from mcp.server.fastmcp import FastMCP, Image
 
+from .access import ReadOnlyError, consume_read_only_arg, read_only_enabled
 from .connection import get_unreal_connection, reset_connection
 
 logging.basicConfig(
@@ -26,9 +28,10 @@ logger = logging.getLogger("PlygonUnrealMCP")
 @asynccontextmanager
 async def server_lifespan(server: FastMCP) -> AsyncIterator[Dict[str, Any]]:
     logger.info(
-        "Plygon Unreal MCP starting (UNREAL_HOST=%s UNREAL_PORT=%s)",
+        "Plygon Unreal MCP starting (UNREAL_HOST=%s UNREAL_PORT=%s read_only=%s)",
         os.getenv("UNREAL_HOST", "127.0.0.1"),
         os.getenv("UNREAL_PORT", "9879"),
+        read_only_enabled(),
     )
     try:
         yield {}
@@ -47,7 +50,7 @@ mcp = FastMCP(
         "After meaningful changes, call get_level_info and/or get_viewport_screenshot. "
         "Editor mutations are undoable in the editor with Edit > Undo. "
         "Save the user's level before destructive operations. "
-        "This bridge is separate from Epic's Unreal MCP plugin."
+        "This bridge is separate from Epic's Unreal MCP plugin. Read-only mode (PLYGON_READ_ONLY=1 or --read-only) blocks every write tool, including execute_python. undo_last reverts recent editor transactions recorded by this listener."
     ),
 )
 
@@ -56,35 +59,88 @@ def _json(result: Any) -> str:
     return json.dumps(result, indent=2, default=str)
 
 
-@mcp.tool()
+# Explicit read/write classification for every MCP tool. A test fails when a
+# new tool is missing from this map. "write" includes scene edits, file writes,
+# and arbitrary code execution.
+TOOL_ACCESS: Dict[str, str] = {
+    "ping_unreal": "read",
+    "get_addon_info": "read",
+    "get_level_info": "read",
+    "list_actors": "read",
+    "get_actor_info": "read",
+    "list_assets": "read",
+    "get_viewport_screenshot": "read",
+    "list_pcg": "read",
+    "select_actors": "write",
+    "spawn_actor": "write",
+    "set_actor_transform": "write",
+    "delete_actor": "write",
+    "import_asset": "write",
+    "execute_python": "write",
+    "set_pcg_parameter": "write",
+    "generate_pcg": "write",
+    "undo_last": "write",
+}
+
+def require_write(tool_name: str) -> None:
+    kind = TOOL_ACCESS.get(tool_name)
+    if kind not in ("read", "write"):
+        raise RuntimeError(
+            f"{tool_name} has no read/write classification. Add it to TOOL_ACCESS."
+        )
+    if kind == "write" and read_only_enabled():
+        raise ReadOnlyError(
+            f"{tool_name} is blocked. This MCP server is in read-only mode "
+            "(PLYGON_READ_ONLY=1 or --read-only). "
+            "Inspect, list, and screenshot tools still run. "
+            "Code execution and other scene or file changes are blocked. "
+            "Restart the MCP server without that variable and without --read-only to allow edits."
+        )
+
+
+def guarded_tool():
+    """Register a FastMCP tool that checks TOOL_ACCESS before the body runs."""
+
+    def decorate(fn):
+        @functools.wraps(fn)
+        def wrapped(*args, **kwargs):
+            require_write(fn.__name__)
+            return fn(*args, **kwargs)
+
+        return mcp.tool()(wrapped)
+
+    return decorate
+
+
+@guarded_tool()
 def ping_unreal() -> str:
     """Check that the Unreal Editor TCP listener is reachable and responding."""
     unreal = get_unreal_connection()
     return _json(unreal.send_command("ping"))
 
 
-@mcp.tool()
+@guarded_tool()
 def get_addon_info() -> str:
     """Return listener version, engine version, and supported command capabilities."""
     unreal = get_unreal_connection()
     return _json(unreal.send_command("get_addon_info"))
 
 
-@mcp.tool()
+@guarded_tool()
 def get_level_info(limit: int = 50) -> str:
     """Get the current editor level: path, actor count, a limited actor list, and the selection."""
     unreal = get_unreal_connection()
     return _json(unreal.send_command("get_level_info", {"limit": limit}))
 
 
-@mcp.tool()
+@guarded_tool()
 def list_actors(limit: int = 100) -> str:
     """List loaded actors in the current editor level, up to `limit`."""
     unreal = get_unreal_connection()
     return _json(unreal.send_command("list_actors", {"limit": limit}))
 
 
-@mcp.tool()
+@guarded_tool()
 def get_actor_info(name: str) -> str:
     """Get one actor by label, object name, or path.
 
@@ -94,14 +150,14 @@ def get_actor_info(name: str) -> str:
     return _json(unreal.send_command("get_actor_info", {"name": name}))
 
 
-@mcp.tool()
+@guarded_tool()
 def select_actors(names: List[str], mode: str = "REPLACE") -> str:
     """Select actors by label, object name, or path. mode is REPLACE (default) or ADD."""
     unreal = get_unreal_connection()
     return _json(unreal.send_command("select_actors", {"names": names, "mode": mode}))
 
 
-@mcp.tool()
+@guarded_tool()
 def spawn_actor(
     kind: str = "static_mesh",
     name: str = "",
@@ -129,7 +185,7 @@ def spawn_actor(
     return _json(unreal.send_command("spawn_actor", params))
 
 
-@mcp.tool()
+@guarded_tool()
 def set_actor_transform(
     name: str,
     location: Optional[List[float]] = None,
@@ -152,14 +208,14 @@ def set_actor_transform(
     return _json(unreal.send_command("set_actor_transform", params))
 
 
-@mcp.tool()
+@guarded_tool()
 def delete_actor(name: str) -> str:
     """Delete one actor by label, object name, or path. The delete is one editor transaction."""
     unreal = get_unreal_connection()
     return _json(unreal.send_command("delete_actor", {"name": name}))
 
 
-@mcp.tool()
+@guarded_tool()
 def list_assets(directory: str = "/Game", recursive: bool = True, limit: int = 100) -> str:
     """List asset paths under a Content Browser directory. `/Game` is the project content root."""
     unreal = get_unreal_connection()
@@ -171,7 +227,7 @@ def list_assets(directory: str = "/Game", recursive: bool = True, limit: int = 1
     )
 
 
-@mcp.tool()
+@guarded_tool()
 def import_asset(
     filename: str,
     destination_path: str = "/Game",
@@ -197,7 +253,7 @@ def import_asset(
     )
 
 
-@mcp.tool()
+@guarded_tool()
 def get_viewport_screenshot(max_size: int = 1000) -> Image:
     """Capture the level viewport and return it as an image.
 
@@ -232,7 +288,7 @@ def get_viewport_screenshot(max_size: int = 1000) -> Image:
                 pass
 
 
-@mcp.tool()
+@guarded_tool()
 def execute_python(code: str) -> str:
     """Execute Python inside the Unreal Editor with the `unreal` module available.
 
@@ -245,14 +301,14 @@ def execute_python(code: str) -> str:
     return _json(unreal.send_command("execute_python", {"code": code}))
 
 
-@mcp.tool()
+@guarded_tool()
 def list_pcg(limit: int = 50) -> str:
     """List PCG components in the current level and the graph asset each one uses."""
     unreal = get_unreal_connection()
     return _json(unreal.send_command("list_pcg", {"limit": limit}))
 
 
-@mcp.tool()
+@guarded_tool()
 def set_pcg_parameter(
     name: str,
     value: Any,
@@ -275,7 +331,7 @@ def set_pcg_parameter(
     )
 
 
-@mcp.tool()
+@guarded_tool()
 def generate_pcg(actor: str = "", force: bool = True) -> str:
     """Generate PCG components. Leave actor empty to generate every component in the level.
 
@@ -284,6 +340,24 @@ def generate_pcg(actor: str = "", force: bool = True) -> str:
     unreal = get_unreal_connection()
     return _json(unreal.send_command("generate_pcg", {"actor": actor, "force": force}))
 
+
+@guarded_tool()
+def undo_last(steps: int = 1) -> str:
+    """Undo the last N editor steps recorded by this listener.
+
+    Mutating tools already open one ScopedEditorTransaction each. This calls
+    EditorLevelLibrary.editor_undo when that method exists. On builds where
+    that method is absent, including the published Unreal 5.4
+    EditorLevelLibrary page, it runs the editor command TRANSACTION UNDO
+    through SystemLibrary.execute_console_command.
+
+    The editor undo stack is global. A user edit made after an agent edit is
+    the newest step, so the first call reverts that user edit. The tool stops
+    at the number of transactions this listener opened and has not yet undone.
+    Imported files stay on disk.
+    """
+    unreal = get_unreal_connection()
+    return _json(unreal.send_command("undo", {"steps": steps}))
 
 @mcp.prompt()
 def unreal_agent_strategy() -> str:
@@ -302,6 +376,7 @@ def unreal_agent_strategy() -> str:
 
 def main() -> None:
     """Entry point used by Cursor / `uv run` / console script."""
+    consume_read_only_arg()
     try:
         interactive = sys.stdin.isatty()
     except (AttributeError, OSError):

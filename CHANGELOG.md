@@ -2,6 +2,22 @@
 
 ## Unreleased
 
+## 0.2.5 - 2026-12-05
+
+### Added
+
+- Read-only mode on every MCP server. Set `PLYGON_READ_ONLY=1` in the server environment, or pass `--read-only` to the console script. Write tools, including every code execution tool, return an error that names the tool. Inspect, list, and screenshot tools still run. Each tool is classified `read` or `write` in that package's server module. A test fails when a new tool is missing from the classification.
+- Blender mutating commands call `bpy.ops.ed.undo_push` with a `Plygon:` message before the change. The reply can include a short scene diff of objects and datablocks added, removed, renamed, or modified. `undo_last` calls `bpy.ops.ed.undo` for the last N steps this listener pushed. Blender's undo stack is global, so a user edit made after an agent edit is the newest step. Mesh operators also record their own undo step. A failed mutating command rolls back with `bpy.ops.ed.undo` when the push succeeded. Exported files stay on disk.
+- Houdini mutating commands run inside `hou.undos.group`. The reply can include a node diff of nodes added, removed, renamed, or modified. `undo_last` calls `hou.undos.performUndo`. When `hou.undos.undoLabels()` is available, the tool undoes a step only when the next label starts with `Plygon:`, and a failed call rolls back only when that label landed. Saved hip files stay on disk.
+- Unreal mutating commands already use `ScopedEditorTransaction`. The reply can include a level-actor diff. `undo_last` calls `EditorLevelLibrary.editor_undo` when that method exists. The published Unreal 5.4 `EditorLevelLibrary` page does not list `editor_undo`, so those builds run the editor command `TRANSACTION UNDO` through `SystemLibrary.execute_console_command`. A failed command that opened a transaction rolls back with the same undo call. Imported files stay on disk.
+- Substance 3D Painter and Substance 3D Designer keep their existing undo groups (`ScopedModification` and `SDHistoryUtils.UndoGroup`). The public APIs do not document a scripted undo call, so this release does not add an undo tool for either app.
+- SOLIDWORKS and ZBrush gain read-only mode. SOLIDWORKS has no reliable scripted undo for these COM edits. ZBrush already has `undo`, which sends one Ctrl/Cmd+Z shortcut and does not group earlier bridge calls. That tool stays a single shortcut. Read-only mode blocks it along with the other write tools.
+- Package versions for Blender, Houdini, SOLIDWORKS, Unreal, ZBrush, Painter, and Designer are 0.2.5. The Blender add-on `bl_info` version stays `(1, 1, 0)`.
+
+### Related work
+
+- Read-only mode, one undo step per edit, and a scene diff in the reply follow the design of [EL4CTEO/rust-blender-mcp](https://github.com/EL4CTEO/rust-blender-mcp). No code from that project is included.
+
 ## 0.2.4 - 2026-12-03
 
 ### Added

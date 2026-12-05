@@ -30,6 +30,40 @@ A green row in **Customize → MCPs** only means Cursor spawned `uvx`. The N-pan
 
 ---
 
+## Read-only mode and undo
+
+The MCP server can refuse edits. Set `PLYGON_READ_ONLY` to `1`, or pass `--read-only` after `plygon-blender-mcp` in `args`. `ping_blender`, `get_addon_info`, `get_scene_info`, `list_objects`, `get_object_info`, and `get_viewport_screenshot` still run when Blender is listening. `create_primitive`, `delete_object`, `set_object_transform`, `set_material`, `select_objects`, `export_scene`, `execute_blender_code`, and `undo_last` return an error that names the tool and says read-only mode is on. Restart the MCP server without that variable and without `--read-only` to allow edits.
+
+```json
+{
+  "mcpServers": {
+    "plygon-blender": {
+      "command": "uvx",
+      "args": [
+        "--from",
+        "git+https://github.com/Plygonality/Plygon-mcp.git#subdirectory=blender-mcp",
+        "plygon-blender-mcp"
+      ],
+      "env": {
+        "BLENDER_HOST": "127.0.0.1",
+        "BLENDER_PORT": "9876",
+        "PLYGON_READ_ONLY": "1"
+      }
+    }
+  }
+}
+```
+
+On Windows, keep the `cmd` and `uvx.exe` command from the install section and add `PLYGON_READ_ONLY` to that server's `env` object.
+
+With read-only mode off, each mutating tool calls `bpy.ops.ed.undo_push` with the message `Plygon: <command>` before the change. The reply can include `scene_diff` for objects and datablocks that were added, removed, renamed, or modified. `undo_last` takes `steps` from 1 to 32 and calls `bpy.ops.ed.undo` that many times. It stops at the number of steps this listener pushed and has not yet undone. A failed mutating call rolls back with `bpy.ops.ed.undo` when the push succeeded.
+
+Blender's undo stack is global. A user edit made after an agent edit is the newest step, so the first `undo_last` reverts that user edit. Mesh operators also record their own undo step after the named Plygon step. One call reverts the newest step, which is usually that operator step. Exported files stay on disk.
+
+This follows the transaction, scene-diff, and read-only design of [EL4CTEO/rust-blender-mcp](https://github.com/EL4CTEO/rust-blender-mcp). No code from that project is included.
+
+---
+
 ## Why this one
 
 Most “AI for Blender” stacks want your scene in the cloud, or they dump 300 tools into the context window.

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import functools
 import json
 import logging
 import os
@@ -13,6 +14,7 @@ from typing import Any, AsyncIterator, Dict, List, Optional
 
 from mcp.server.fastmcp import FastMCP, Image
 
+from .access import ReadOnlyError, consume_read_only_arg, read_only_enabled
 from .connection import get_houdini_connection, reset_connection
 
 logging.basicConfig(
@@ -26,9 +28,10 @@ logger = logging.getLogger("PlygonHoudiniMCP")
 @asynccontextmanager
 async def server_lifespan(server: FastMCP) -> AsyncIterator[Dict[str, Any]]:
     logger.info(
-        "Plygon Houdini MCP starting (HOUDINI_HOST=%s HOUDINI_PORT=%s)",
+        "Plygon Houdini MCP starting (HOUDINI_HOST=%s HOUDINI_PORT=%s read_only=%s)",
         os.getenv("HOUDINI_HOST", "127.0.0.1"),
         os.getenv("HOUDINI_PORT", "9877"),
+        read_only_enabled(),
     )
     try:
         yield {}
@@ -45,7 +48,7 @@ mcp = FastMCP(
         "Prefer structured tools (create_node, set_node_parm, connect_nodes, create_primitive) "
         "for simple edits. Use execute_houdini_code for anything more complex, in small "
         "steps. After meaningful changes, call get_scene_info and/or get_viewport_screenshot "
-        "to verify results. Houdini is Y-up. Save the user's .hip before destructive operations."
+        "to verify results. Houdini is Y-up. Save the user's .hip before destructive operations. Read-only mode (PLYGON_READ_ONLY=1 or --read-only) blocks every write tool, including execute_houdini_code and execute_hscript. undo_last reverts recent Plygon undo groups."
     ),
 )
 
@@ -54,21 +57,74 @@ def _json(result: Any) -> str:
     return json.dumps(result, indent=2, default=str)
 
 
-@mcp.tool()
+# Explicit read/write classification for every MCP tool. A test fails when a
+# new tool is missing from this map. "write" includes scene edits, file writes,
+# and arbitrary code execution.
+TOOL_ACCESS: Dict[str, str] = {
+    "ping_houdini": "read",
+    "get_addon_info": "read",
+    "get_scene_info": "read",
+    "list_nodes": "read",
+    "get_node_info": "read",
+    "get_viewport_screenshot": "read",
+    "create_node": "write",
+    "delete_node": "write",
+    "set_node_parm": "write",
+    "connect_nodes": "write",
+    "layout_nodes": "write",
+    "cook_node": "write",
+    "execute_houdini_code": "write",
+    "execute_hscript": "write",
+    "save_hip": "write",
+    "create_primitive": "write",
+    "undo_last": "write",
+}
+
+def require_write(tool_name: str) -> None:
+    kind = TOOL_ACCESS.get(tool_name)
+    if kind not in ("read", "write"):
+        raise RuntimeError(
+            f"{tool_name} has no read/write classification. Add it to TOOL_ACCESS."
+        )
+    if kind == "write" and read_only_enabled():
+        raise ReadOnlyError(
+            f"{tool_name} is blocked. This MCP server is in read-only mode "
+            "(PLYGON_READ_ONLY=1 or --read-only). "
+            "Inspect, list, and screenshot tools still run. "
+            "Code execution and other scene or file changes are blocked. "
+            "Restart the MCP server without that variable and without --read-only to allow edits."
+        )
+
+
+def guarded_tool():
+    """Register a FastMCP tool that checks TOOL_ACCESS before the body runs."""
+
+    def decorate(fn):
+        @functools.wraps(fn)
+        def wrapped(*args, **kwargs):
+            require_write(fn.__name__)
+            return fn(*args, **kwargs)
+
+        return mcp.tool()(wrapped)
+
+    return decorate
+
+
+@guarded_tool()
 def ping_houdini() -> str:
     """Check that the Houdini listener TCP server is reachable and responding."""
     houdini = get_houdini_connection()
     return _json(houdini.send_command("ping"))
 
 
-@mcp.tool()
+@guarded_tool()
 def get_addon_info() -> str:
     """Return listener version, Houdini version, and supported command capabilities."""
     houdini = get_houdini_connection()
     return _json(houdini.send_command("get_addon_info"))
 
 
-@mcp.tool()
+@guarded_tool()
 def get_scene_info(limit: int = 50) -> str:
     """Get structured information about the current Houdini scene.
 
@@ -79,7 +135,7 @@ def get_scene_info(limit: int = 50) -> str:
     return _json(houdini.send_command("get_scene_info", {"limit": limit}))
 
 
-@mcp.tool()
+@guarded_tool()
 def list_nodes(parent_path: str = "/obj", node_type: str = "", recursive: bool = False) -> str:
     """List child nodes under a parent path. Optionally filter by node type."""
     houdini = get_houdini_connection()
@@ -91,14 +147,14 @@ def list_nodes(parent_path: str = "/obj", node_type: str = "", recursive: bool =
     )
 
 
-@mcp.tool()
+@guarded_tool()
 def get_node_info(node_path: str) -> str:
     """Get detailed info for one node: type, parms, inputs/outputs, geometry stats."""
     houdini = get_houdini_connection()
     return _json(houdini.send_command("get_node_info", {"node_path": node_path}))
 
 
-@mcp.tool()
+@guarded_tool()
 def create_node(parent_path: str, node_type: str, name: str = "") -> str:
     """Create a node under parent_path. Examples: geo under /obj, box under /obj/geo1."""
     houdini = get_houdini_connection()
@@ -110,14 +166,14 @@ def create_node(parent_path: str, node_type: str, name: str = "") -> str:
     )
 
 
-@mcp.tool()
+@guarded_tool()
 def delete_node(node_path: str) -> str:
     """Delete a node by path."""
     houdini = get_houdini_connection()
     return _json(houdini.send_command("delete_node", {"node_path": node_path}))
 
 
-@mcp.tool()
+@guarded_tool()
 def set_node_parm(node_path: str, parm_name: str, value: Any) -> str:
     """Set a parameter on a node. value can be a number, string, or list for tuples."""
     houdini = get_houdini_connection()
@@ -129,7 +185,7 @@ def set_node_parm(node_path: str, parm_name: str, value: Any) -> str:
     )
 
 
-@mcp.tool()
+@guarded_tool()
 def connect_nodes(output_node_path: str, input_node_path: str, input_index: int = 0) -> str:
     """Wire output_node into input_node at the given input index."""
     houdini = get_houdini_connection()
@@ -145,21 +201,21 @@ def connect_nodes(output_node_path: str, input_node_path: str, input_index: int 
     )
 
 
-@mcp.tool()
+@guarded_tool()
 def layout_nodes(parent_path: str) -> str:
     """Auto-layout child nodes in a network (e.g. /obj/geo1)."""
     houdini = get_houdini_connection()
     return _json(houdini.send_command("layout_nodes", {"parent_path": parent_path}))
 
 
-@mcp.tool()
+@guarded_tool()
 def cook_node(node_path: str, block: bool = True) -> str:
     """Force-cook a node to update its geometry/output."""
     houdini = get_houdini_connection()
     return _json(houdini.send_command("cook_node", {"node_path": node_path, "block": block}))
 
 
-@mcp.tool()
+@guarded_tool()
 def execute_houdini_code(code: str) -> str:
     """Execute Python code inside Houdini with `hou` available.
 
@@ -171,7 +227,7 @@ def execute_houdini_code(code: str) -> str:
     return _json(result)
 
 
-@mcp.tool()
+@guarded_tool()
 def execute_hscript(command: str) -> str:
     """Execute an HScript command in Houdini."""
     houdini = get_houdini_connection()
@@ -179,7 +235,7 @@ def execute_hscript(command: str) -> str:
     return _json(result)
 
 
-@mcp.tool()
+@guarded_tool()
 def get_viewport_screenshot(max_size: int = 1000) -> Image:
     """Capture the current Scene Viewer and return it as an image for visual review."""
     houdini = get_houdini_connection()
@@ -208,7 +264,7 @@ def get_viewport_screenshot(max_size: int = 1000) -> Image:
             pass
 
 
-@mcp.tool()
+@guarded_tool()
 def save_hip(filepath: str = "") -> str:
     """Save the current hip file. Pass filepath to save-as; omit to overwrite current."""
     houdini = get_houdini_connection()
@@ -218,7 +274,7 @@ def save_hip(filepath: str = "") -> str:
     return _json(houdini.send_command("save_hip", params))
 
 
-@mcp.tool()
+@guarded_tool()
 def create_primitive(
     shape: str = "box",
     name: str = "",
@@ -241,6 +297,19 @@ def create_primitive(
     return _json(houdini.send_command("create_primitive", params))
 
 
+@guarded_tool()
+def undo_last(steps: int = 1) -> str:
+    """Undo the last N Plygon undo groups in Houdini.
+
+    Each mutating tool runs inside hou.undos.group. The label starts with
+    "Plygon:". This calls hou.undos.performUndo once per step. When
+    hou.undos.undoLabels() is available, a step is undone only when the next
+    label starts with "Plygon:". A newer edit made in Houdini stays on the
+    stack. Saved hip files stay on disk.
+    """
+    houdini = get_houdini_connection()
+    return _json(houdini.send_command("undo", {"steps": steps}))
+
 @mcp.prompt()
 def houdini_agent_strategy() -> str:
     """Recommended workflow when driving Houdini from Cursor."""
@@ -258,6 +327,7 @@ def houdini_agent_strategy() -> str:
 
 def main() -> None:
     """Entry point used by Cursor / `uv run` / console script."""
+    consume_read_only_arg()
     try:
         interactive = sys.stdin.isatty()
     except (AttributeError, OSError):

@@ -818,3 +818,88 @@ def test_accept_handler_does_not_call_execute_command():
                     assert "execute_command" not in source
                     return
     raise AssertionError("handler missing")
+
+
+def test_spawn_records_one_transaction_and_an_actor_diff(monkeypatch):
+    listener, unreal_module = load_listener(monkeypatch)
+    calls = []
+
+    class EditorLevelLibrary:
+        @staticmethod
+        def editor_undo():
+            calls.append("editor_undo")
+
+    def console(world, command):
+        del world
+        calls.append(command)
+
+    unreal_module.EditorLevelLibrary = EditorLevelLibrary
+    unreal_module.SystemLibrary.execute_console_command = staticmethod(console)
+    server = listener.UnrealMCPServer()
+    spawned = server.execute_command(
+        {"type": "spawn_actor", "params": {"kind": "cube", "name": "Cube", "location": [1, 2, 3]}}
+    )
+
+    assert spawned["status"] == "success"
+    assert spawned["undo_step"] == "Plygon: spawn_actor"
+    assert spawned["scene_diff"]["actors_added"] == ["Cube"]
+    assert spawned["scene_diff"]["actors_removed"] == []
+    assert server._agent_undo_steps == 1
+    assert unreal_module.transactions == ["Plygon spawn actor"]
+
+    moved = server.execute_command(
+        {"type": "set_actor_transform", "params": {"name": "Cube", "location": [4, 5, 6]}}
+    )
+    assert moved["scene_diff"]["actors_modified"] == ["Cube"]
+    assert server._agent_undo_steps == 2
+
+    reverted = server.execute_command({"type": "undo", "params": {"steps": 2}})
+    assert reverted["status"] == "success"
+    assert reverted["result"]["api"] == "EditorLevelLibrary.editor_undo"
+    assert reverted["result"]["remaining_agent_steps"] == 0
+    assert calls == ["editor_undo", "editor_undo"]
+
+
+def test_undo_uses_transaction_console_command_when_editor_undo_is_absent(monkeypatch):
+    listener, unreal_module = load_listener(monkeypatch)
+    calls = []
+
+    def console(world, command):
+        calls.append((command, world is not None))
+
+    unreal_module.SystemLibrary.execute_console_command = staticmethod(console)
+    server = listener.UnrealMCPServer()
+    server.execute_command({"type": "spawn_actor", "params": {"kind": "cube", "name": "A"}})
+    result = server.execute_command({"type": "undo", "params": {"steps": 1}})
+
+    assert result["result"]["api"] == "TRANSACTION UNDO"
+    assert calls == [("TRANSACTION UNDO", True)]
+    assert server._agent_undo_steps == 0
+
+
+def test_failed_mutation_after_a_transaction_rolls_back(monkeypatch):
+    listener, unreal_module = load_listener(monkeypatch)
+    calls = []
+    unreal_module.SystemLibrary.execute_console_command = staticmethod(
+        lambda world, command: calls.append(command)
+    )
+    server = listener.UnrealMCPServer()
+
+    def boom(**kwargs):
+        del kwargs
+        with server._transaction("Plygon spawn actor"):
+            raise RuntimeError("spawn failed")
+
+    server.spawn_actor = boom
+    failed = server.execute_command({"type": "spawn_actor", "params": {"kind": "cube", "name": "A"}})
+    assert failed["status"] == "error"
+    assert "spawn failed" in failed["message"]
+    assert calls == ["TRANSACTION UNDO"]
+    assert server._agent_undo_steps == 0
+
+    calls.clear()
+    unknown = listener.UnrealMCPServer().execute_command(
+        {"type": "spawn_actor", "params": {"kind": "nope"}}
+    )
+    assert unknown["status"] == "error"
+    assert calls == []

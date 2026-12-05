@@ -748,3 +748,145 @@ def test_json_command_is_still_queued_after_http_guard(monkeypatch):
     assert command == ping
     assert protocol_error is None
     assert server.command_queue.empty()
+
+
+class _HipNode:
+    def __init__(self, path, session):
+        self._path = path
+        self._session = session
+        self._children = []
+        self._type_name = "obj"
+
+    def path(self):
+        return self._path
+
+    def name(self):
+        return self._path.rsplit("/", 1)[-1]
+
+    def sessionId(self):
+        return self._session
+
+    def type(self):
+        name = self._type_name
+        return types.SimpleNamespace(name=lambda: name)
+
+    def children(self):
+        return list(self._children)
+
+    def allSubChildren(self):
+        found = []
+        for child in self._children:
+            found.append(child)
+            found.extend(child.allSubChildren())
+        return found
+
+    def parms(self):
+        return []
+
+    def createNode(self, node_type, node_name):
+        child = _HipNode(f"{self._path}/{node_name}", self._session * 10 + len(self._children) + 3)
+        child._type_name = node_type
+        self._children.append(child)
+        return child
+
+
+class _FakeUndos:
+    def __init__(self, push=True):
+        self.stack = []
+        self.calls = []
+        self.push = push
+
+    def group(self, label):
+        stack = self.stack
+        push = self.push
+
+        class _Group:
+            def __enter__(self_inner):
+                if push:
+                    stack.insert(0, label)
+                return self_inner
+
+            def __exit__(self_inner, exc_type, exc, tb):
+                del self_inner, exc_type, exc, tb
+                return False
+
+        return _Group()
+
+    def undoLabels(self):
+        return tuple(self.stack)
+
+    def performUndo(self):
+        self.calls.append("undo")
+        if not self.stack:
+            raise RuntimeError("nothing to undo")
+        self.stack.pop(0)
+
+
+def test_mutation_groups_one_undo_and_reports_added_nodes(monkeypatch):
+    root = _HipNode("", 1)
+    obj = _HipNode("/obj", 2)
+    root._children.append(obj)
+    undos = _FakeUndos()
+
+    def node(path):
+        if path in {"", "/"}:
+            return root
+        if path == "/obj":
+            return obj
+        for item in root.allSubChildren():
+            if item.path() == path:
+                return item
+        return None
+
+    listener, _hou = load_listener(monkeypatch, node=node, undos=undos)
+    server = listener.HoudiniMCPServer()
+    created = server.execute_command(
+        {
+            "type": "create_node",
+            "params": {"parent_path": "/obj", "node_type": "null", "name": "agent"},
+        }
+    )
+
+    assert created["status"] == "success"
+    assert created["undo_step"] == "Plygon: create_node"
+    assert created["scene_diff"]["nodes_added"] == ["/obj/agent"]
+    assert created["scene_diff"]["nodes_removed"] == []
+    assert undos.stack == ["Plygon: create_node"]
+    assert server._agent_undo_steps == 1
+
+    undos.stack.insert(0, "User edit")
+    blocked = server.execute_command({"type": "undo", "params": {"steps": 1}})
+    assert blocked["status"] == "error"
+    assert "Plygon:" in blocked["message"]
+    assert server._agent_undo_steps == 1
+    assert undos.calls == []
+
+    undos.stack.pop(0)
+    reverted = server.execute_command({"type": "undo", "params": {"steps": 1}})
+    assert reverted["status"] == "success"
+    assert reverted["result"]["undone"] == 1
+    assert reverted["result"]["labels"] == ["Plygon: create_node"]
+    assert reverted["result"]["remaining_agent_steps"] == 0
+    assert undos.stack == []
+
+
+def test_failed_mutation_rolls_back_only_when_the_undo_group_lands(monkeypatch):
+    undos = _FakeUndos(push=True)
+    listener, _hou = load_listener(monkeypatch, node=lambda path: None, undos=undos)
+    failed = listener.HoudiniMCPServer().execute_command(
+        {"type": "create_node", "params": {"parent_path": "/obj", "node_type": "null"}}
+    )
+    assert failed["status"] == "error"
+    assert "Parent node not found" in failed["message"]
+    assert undos.calls == ["undo"]
+    assert undos.stack == []
+
+    quiet = _FakeUndos(push=False)
+    listener, _hou = load_listener(monkeypatch, node=lambda path: None, undos=quiet)
+    server = listener.HoudiniMCPServer()
+    failed = server.execute_command(
+        {"type": "create_node", "params": {"parent_path": "/obj", "node_type": "null"}}
+    )
+    assert failed["status"] == "error"
+    assert quiet.calls == []
+    assert server._agent_undo_steps == 0

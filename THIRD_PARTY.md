@@ -25,4 +25,6 @@ This repository does not copy that project's bridge and does not depend on
 
 Substance 3D Painter MCP and Substance 3D Designer MCP are Plygon work on that same shape. The listeners call Adobe's `substance_painter` and `sd` modules inside the applications. No Substance bridge was copied. Adobe's public scripting pages were read for API names. When Designer ships `sd.tools.export.exportSDGraphOutputs`, the listener calls that installed function. That function is not vendored here.
 
+Read-only mode, one undo step per agent edit, and a short scene diff in the reply follow the design of [EL4CTEO/rust-blender-mcp](https://github.com/EL4CTEO/rust-blender-mcp). No code from that project is included.
+
 Upstream license: MIT. Copyright (c) 2025 Siddharth Ahuja — reproduced in `LICENSE`.

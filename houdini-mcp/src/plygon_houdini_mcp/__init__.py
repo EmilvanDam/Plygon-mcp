@@ -1,3 +1,3 @@
 """Plygon Houdini MCP — local Model Context Protocol server for Cursor."""
 
-__version__ = "0.2.4"
+__version__ = "0.2.5"
